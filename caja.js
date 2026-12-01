@@ -181,7 +181,7 @@
     const iEf = inR.filter(x => x.type === 'ingreso' && x.method === 'Efectivo').reduce((s, x) => s + x.amount, 0);
     const cobrado = t.recibido + t.tr, debe = t.venta + t.domis, dif = cobrado - debe;
     const entradas = t.venta + t.domis + t.ingresos, bruta = entradas - gTot;
-    const nomina = typeof window.TOQUIN_PAYRANGE === 'function' ? window.TOQUIN_PAYRANGE(a, b) : 0, neta = bruta - nomina;
+    const nomina = typeof window.TOQUIN_PAYRANGE === 'function' ? window.TOQUIN_PAYRANGE(a, b) : 0, dad = typeof window.TOQUIN_DADRANGE === 'function' ? window.TOQUIN_DADRANGE(a, b) : 0, neta = bruta - nomina - dad;
     const pc = v => entradas ? ' <em>' + pct(v, entradas) + '</em>' : '';
     const L = (l, v, cls, extra) => '<div class="cj-cl' + (cls ? ' ' + cls : '') + '"><span>' + l + '</span><b>' + money(v) + (extra || '') + '</b></div>';
     const accs = [...new Set([...C.accounts, ...Object.keys(t.acc)])].filter(n => t.acc[n]);
@@ -195,6 +195,7 @@
       '<h3>📈 Resultado</h3>' + L('Total entradas', entradas, '', pc(entradas)) + L('− Gastos', -gTot, '', pc(gTot)) +
       '<div class="cj-big ' + (bruta < 0 ? 'neg' : '') + '" style="background:#f47721"><small>GANANCIA BRUTA</small><b>' + money(bruta) + '</b><span>' + pct(bruta, entradas) + ' de las entradas</span></div>' +
       L('− Nómina del periodo (según horario)', -nomina, '', pc(nomina)) +
+      (dad ? L('− ' + esc(window.TOQUIN_DADLABEL ? window.TOQUIN_DADLABEL() : 'Pago papá Toquijefa') + ' (aparte de nómina)', -dad, '', pc(dad)) : '') +
       '<div class="cj-big ' + (neta < 0 ? 'neg' : '') + '"><small>GANANCIA NETA</small><b>' + money(neta) + '</b><span>' + pct(neta, entradas) + ' de las entradas</span></div>' +
       '<h3>Reparto de la ganancia neta</h3>' + SPLIT.map(([k, f]) => L(k + ' · ' + f + '%', neta > 0 ? Math.round(neta * f / 100) : 0)).join('') + (neta <= 0 ? '<p class="hint">No hay ganancia neta para repartir en este periodo.</p>' : '') +
       '</div>';
