@@ -258,7 +258,7 @@
     if (!t.venta && !t.gastos && !t.ingresos) return '';
     return '<div class="panel cj-sum" style="border:2px dashed #f47721;background:#fff6ea"><h2>📒 Según la Caja diaria</h2>' +
       [['Venta total (con jugos)', t.venta], ['Recibido en efectivo', t.recibido], ['Egresos pagados con plata de la caja', t.egresos], ['Transferencias (cuaderno)', t.tr], ['Domis (' + t.ndomis + ')', t.domis], ['Otros ingresos', t.ingresos], ['Gastos registrados', t.gastos]].map(([l, v]) => '<div class="row" style="margin:5px 0"><span>' + l + '</span><b>' + money(v) + '</b></div>').join('') +
-      '<button class="btn secondary" onclick="CJ.toClose(\'' + a + '\',\'' + b + '\')">Pasar efectivo, domis y gastos al cierre</button><p class="hint">Revisa los valores y luego toca "Guardar y calcular". Las transferencias sepáralas por cuenta abajo: la app te dice si el total cuadra con el cuaderno. Si en los gastos hay adelantos de nómina, no los pases a compras (ya se descuentan en la nómina).</p></div>';
+      '<button class="btn secondary" onclick="CJ.toClose(\'' + a + '\',\'' + b + '\')">↻ Volver a traer venta, domis y gastos del cuaderno</button><p class="hint">Úsalo si después de guardar el cierre se anotó algo más en la Caja diaria. Si en los gastos hay adelantos de nómina, réstalos de compras (ya van en la nómina).</p></div>';
   }
 
   const tx = (C, o) => { C.tx.push({id: uid(), ts: Date.now(), ...o}); };
@@ -329,7 +329,7 @@
     addFixed: () => { const C = st(), n = document.getElementById('fName').value.trim(), amount = num(document.getElementById('fAmt').value), d = num(document.getElementById('fDay').value); if (!n || !amount || d < 1 || d > 31) return alert('Completa nombre, valor y día (1 a 31).'); C.fixed.push({id: uid(), name: n, amount, day: d, tag: document.getElementById('fTag').value, prov: document.getElementById('fProv').value}); commit(); },
     delFixed: id => { if (!confirm('¿Borrar este pago fijo?')) return; const C = st(); C.fixed = C.fixed.filter(f => f.id !== id); commit(); },
     domiPrice: v => { const C = st(), n = num(v); if (n > 0) { C.domiPrice = n; commit(); } },
-    toClose: (a, b) => { const t = totals(st(), a, b), set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; }; set('cCash', t.recibido + t.egresos); set('cDom', t.domis); set('cCogs', t.gastos); alert('Listo. Revisa los valores, reparte las transferencias en las cuentas y toca "Guardar y calcular".'); }
+    toClose: (a, b) => { const t = totals(st(), a, b), set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; }; set('cVenta', t.venta); set('cDom', t.domis); set('cCogs', t.gastos); if (window.cLive) window.cLive(); }
   };
-  window.TOQUIN_CAJA = {render, summary, trTotal: (a, b) => totals(st(), a, b).tr};
+  window.TOQUIN_CAJA = {render, summary, totals: (a, b) => totals(st(), a, b), trTotal: (a, b) => totals(st(), a, b).tr};
 })();
