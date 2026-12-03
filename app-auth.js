@@ -40,7 +40,11 @@
       window.TOQUIN_RETURN_STAFF=opsHome;
       return opsHome();
     }
-    if(profile.role==='toquijefe')return ordersHome(false);
+    if(profile.role==='toquijefe'){
+      if(window.TOQUIN_RECIPES) await window.TOQUIN_RECIPES.init({role:profile.role,getAccessToken:recipeAccessToken});
+      window.TOQUIN_RETURN_STAFF=()=>ordersHome(false,'pedidos');
+      return ordersHome(false);
+    }
     if(profile.role==='tachu')return ordersHome(true);
     if(profile.role==='produccion')return productionHome();
     await client.auth.signOut();login('Rol no autorizado.');
@@ -162,11 +166,11 @@
   }
   async function ordersHome(isRequester,tab){
     if(tab)ordersTab=tab;
-    const tabs=isRequester?[['pedido','Pedido'],['inventario','Inventario'],['historial','Mis pedidos']]:[['pedidos','Pedidos'],['inventario','Inventario'],['produccion','Producción<span data-prod-badge>'+(prodUnread?' ('+prodUnread+')':'')+'</span>']].concat(profile.role==='toquijefe'?[['gastos','Gastos del día'],['repgastos','Reporte de gastos']]:[]);
+    const tabs=isRequester?[['pedido','Pedido'],['inventario','Inventario'],['historial','Mis pedidos']]:[['pedidos','Pedidos'],['inventario','Inventario'],['produccion','Producción<span data-prod-badge>'+(prodUnread?' ('+prodUnread+')':'')+'</span>']].concat(profile.role==='toquijefe'?[['gastos','Gastos del día'],['repgastos','Reporte de gastos'],['recetas','Recetas'],['mp','MP']]:[]);
     if(!tabs.some(t=>t[0]===ordersTab))ordersTab=tabs[0][0];
     root.innerHTML=header()+'<div class="tabs">'+tabs.map(([k,l])=>'<button class="tab '+(k===ordersTab?'active':'')+'" data-otab="'+k+'">'+l+'</button>').join('')+'</div><div id="ordersBody"><p class="muted">Cargando…</p></div>';
     bindHeader();
-    root.querySelectorAll('[data-otab]').forEach(b=>b.onclick=()=>ordersHome(isRequester,b.dataset.otab));
+    root.querySelectorAll('[data-otab]').forEach(b=>b.onclick=()=>{const k=b.dataset.otab;if(k==='recetas'||k==='mp'){if(!window.TOQUIN_RECIPES)return;ordersTab='pedidos';return k==='mp'?window.TOQUIN_RECIPES.openMP():window.TOQUIN_RECIPES.open();}ordersHome(isRequester,k);});
     const body=document.getElementById('ordersBody');
     try{
       if(ordersTab==='pedido')await tachuOrder(body);

@@ -3,7 +3,7 @@
 (() => {
   'use strict';
   const SEL = [
-    '#cCash', '#cCogs', '#cDom', '#qAmt', '#mAmt', '#fAmt', '#gAmt', '#nmPrice', '#nrPrice',
+    '#cCash', '#cCogs', '#cDom', '#qAmt', '#mAmt', '#fAmt', '#gAmt', '#nmPrice', '#nrPrice', '#rPrice',
     '[data-price]', '[data-ingprice]',
     'input[onchange*="setOwnRate"]', 'input[onchange*="editFixed"]', 'input[onchange*="editRate"]',
     'input[onchange*="setDadQ"]', 'input[onchange*="CJ.domiPrice"]', 'input[oninput*="CJ.setTr"]',
