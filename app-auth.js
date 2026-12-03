@@ -162,7 +162,7 @@
   }
   async function ordersHome(isRequester,tab){
     if(tab)ordersTab=tab;
-    const tabs=isRequester?[['pedido','Pedido'],['inventario','Inventario'],['historial','Mis pedidos']]:[['pedidos','Pedidos'],['inventario','Inventario'],['produccion','Producción<span data-prod-badge>'+(prodUnread?' ('+prodUnread+')':'')+'</span>']].concat(profile.role==='toquijefe'?[['gastos','Gastos del día']]:[]);
+    const tabs=isRequester?[['pedido','Pedido'],['inventario','Inventario'],['historial','Mis pedidos']]:[['pedidos','Pedidos'],['inventario','Inventario'],['produccion','Producción<span data-prod-badge>'+(prodUnread?' ('+prodUnread+')':'')+'</span>']].concat(profile.role==='toquijefe'?[['gastos','Gastos del día'],['repgastos','Reporte de gastos']]:[]);
     if(!tabs.some(t=>t[0]===ordersTab))ordersTab=tabs[0][0];
     root.innerHTML=header()+'<div class="tabs">'+tabs.map(([k,l])=>'<button class="tab '+(k===ordersTab?'active':'')+'" data-otab="'+k+'">'+l+'</button>').join('')+'</div><div id="ordersBody"><p class="muted">Cargando…</p></div>';
     bindHeader();
@@ -174,6 +174,7 @@
       else if(ordersTab==='historial')await orderHistory(body);
       else if(ordersTab==='produccion')await productionReports(body);
       else if(ordersTab==='gastos')await jefeGastos(body);
+      else if(ordersTab==='repgastos')await jefeReport(body);
       else await buyerOrders(body);
     }catch(e){body.innerHTML=box(h(e.message||String(e)));}
     watchOrders(isRequester);
@@ -212,6 +213,38 @@
       if(e)return alert(e.message);
       jefeGastos(body,'Gasto borrado');
     });
+  }
+  // Reporte de gastos por proveedor para el Toquijefe (solo lectura).
+  let rPer='quincena',rFrom='',rTo='',rOpen='';
+  function rRange(){
+    const t=new Date(),d=isoDay(t),y=t.getFullYear(),m=t.getMonth(),last=(yy,mm)=>isoDay(new Date(yy,mm+1,0,12));
+    if(rPer==='hoy')return [d,d];
+    if(rPer==='semana'){const w=(t.getDay()+6)%7,a=new Date(t);a.setDate(t.getDate()-w);return [isoDay(a),d];}
+    if(rPer==='quincena')return t.getDate()<=15?[isoDay(new Date(y,m,1,12)),isoDay(new Date(y,m,15,12))]:[isoDay(new Date(y,m,16,12)),last(y,m)];
+    if(rPer==='mes')return [isoDay(new Date(y,m,1,12)),last(y,m)];
+    if(rPer==='mesant')return [isoDay(new Date(y,m-1,1,12)),last(y,m-1)];
+    return [rFrom||d,rTo||d];
+  }
+  async function jefeReport(body){
+    const {data:C,error}=await client.rpc('caja_get');if(error)throw error;
+    const [a,b]=rRange(),tags=C?.tags||[],provs=C?.provs||[],nm=(l,id)=>l.find(x=>x.id===id)?.name||'';
+    const list=(C?.tx||[]).filter(t=>t.type==='gasto'&&t.date>=a&&t.date<=b),tot=list.reduce((s,t)=>s+(Number(t.amount)||0),0);
+    const g={};list.forEach(t=>{const k=t.prov||'_none';(g[k]||=[]).push(t);});
+    const rows=Object.entries(g).map(([k,l])=>({k,name:nm(provs,k)||'Sin proveedor',l:l.sort((x,y)=>y.date.localeCompare(x.date)),sum:l.reduce((s,t)=>s+(Number(t.amount)||0),0)})).sort((x,y)=>y.sum-x.sum);
+    const PER=[['hoy','Hoy'],['semana','Semana'],['quincena','Quincena'],['mes','Este mes'],['mesant','Mes anterior'],['rango','Fechas']];
+    const fd=s=>new Date(s+'T12:00').toLocaleDateString('es-CO',{day:'numeric',month:'short'});
+    body.innerHTML='<h1>Reporte de gastos</h1><p class="muted">Gastos de la Caja diaria agrupados por proveedor. Toca un proveedor para ver sus facturas.</p>'+
+      '<div class="row" style="flex-wrap:wrap;gap:6px;justify-content:flex-start">'+PER.map(([k,l])=>'<button class="btn '+(rPer===k?'':'secondary')+'" data-rper="'+k+'">'+l+'</button>').join('')+'</div>'+
+      (rPer==='rango'?'<div class="grid" style="margin-top:8px"><label class="field">Desde<input type="date" id="rFrom" value="'+a+'"></label><label class="field">Hasta<input type="date" id="rTo" value="'+b+'"></label></div>':'')+
+      box('<div class="row"><span>'+fd(a)+(a!==b?' – '+fd(b):'')+'</span><span class="hint">'+list.length+' gastos</span></div><div class="row" style="margin-top:6px"><b style="font-size:18px">Total gastos</b><b style="font-size:22px">'+cop(tot)+'</b></div>')+
+      (rows.length?rows.map(r=>'<div class="panel" style="padding:12px 14px"><div data-rprov="'+h(r.k)+'" style="cursor:pointer"><div class="row"><b>'+h(r.name)+'</b><b>'+cop(r.sum)+'</b></div><div style="height:8px;background:#f3e3d3;border-radius:6px;margin:6px 0"><div style="height:8px;border-radius:6px;background:#f47721;width:'+(tot?Math.max(2,r.sum/tot*100):0)+'%"></div></div><div class="row hint"><span>'+r.l.length+' gasto'+(r.l.length===1?'':'s')+' · '+(tot?(r.sum/tot*100).toFixed(1).replace('.',','):'0')+'% del total</span><span>'+(rOpen===r.k?'▲ Ocultar':'▼ Ver facturas')+'</span></div></div>'+
+        (rOpen===r.k?r.l.map(t=>'<div class="item"><div style="flex:1"><b>'+fd(t.date)+'</b>'+(t.inv?' · Fact. '+h(t.inv):'')+'<div class="hint">'+[nm(tags,t.tag),(GMET.find(m=>m[0]===t.method)||[0,t.method||''])[1],t.note,t.byName?'por '+t.byName:''].filter(Boolean).map(h).join(' · ')+'</div></div><b>'+cop(t.amount)+'</b></div>').join(''):'')+'</div>').join(''):box('<p class="hint">No hay gastos en este periodo.</p>'))+
+      '<p class="hint">Muestra hasta los últimos 100 días.</p>';
+    body.querySelectorAll('[data-rper]').forEach(x=>x.onclick=()=>{rPer=x.dataset.rper;rOpen='';jefeReport(body);});
+    body.querySelectorAll('[data-rprov]').forEach(x=>x.onclick=()=>{rOpen=rOpen===x.dataset.rprov?'':x.dataset.rprov;jefeReport(body);});
+    const f=document.getElementById('rFrom'),tt=document.getElementById('rTo');
+    if(f)f.onchange=()=>{rFrom=f.value;jefeReport(body);};
+    if(tt)tt.onchange=()=>{rTo=tt.value;jefeReport(body);};
   }
   async function tachuOrder(body){
     const inventory=await loadInventory();
