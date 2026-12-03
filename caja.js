@@ -55,11 +55,16 @@
   const isNomina = (C, t) => /n[oó]mina/i.test(tagOf(C, t.tag)?.name || '');
   const domisVal = (C, x) => num(x.domis) * (x.dp || C.domiPrice);
   const tagOf = (C, id) => C.tags.find(t => t.id === id);
+  const METHODS = [['Caja', '💵 Salió de la caja'], ['Efectivo', 'Efectivo (no de la caja)'], ['Transferencia', 'Transferencia']];
+  const metName = m => (METHODS.find(x => x[0] === m) || [m, m])[1];
+  const metOpts = sel => METHODS.map(([v, l]) => '<option value="' + v + '"' + (sel === v ? ' selected' : '') + '>' + l + '</option>').join('');
+  const isEgreso = t => t.type === 'gasto' && t.method === 'Caja';
+  let lastPull = 0;
   const provOf = (C, id) => C.provs.find(p => p.id === id);
   function totals(C, a, b) {
-    const t = {venta:0, jugos:0, recibido:0, domis:0, ndomis:0, gastos:0, ingresos:0, dias:0, tr:0, acc:{}};
+    const t = {venta:0, jugos:0, recibido:0, domis:0, ndomis:0, gastos:0, ingresos:0, egresos:0, dias:0, tr:0, acc:{}};
     Object.entries(C.days).forEach(([d, x]) => { if (d < a || d > b) return; t.tr += trSum(x); Object.entries(x.tr || {}).forEach(([k, v]) => { t.acc[k] = (t.acc[k] || 0) + num(v); }); t.venta += num(x.venta); t.jugos += num(x.jugos); t.recibido += num(x.recibido); t.ndomis += num(x.domis); t.domis += domisVal(C, x); if (num(x.venta)) t.dias++; });
-    C.tx.forEach(x => { if (x.date < a || x.date > b) return; if (x.type === 'gasto') t.gastos += x.amount; else t.ingresos += x.amount; });
+    C.tx.forEach(x => { if (x.date < a || x.date > b) return; if (x.type === 'gasto') t.gastos += x.amount; else t.ingresos += x.amount; if (isEgreso(x)) t.egresos += x.amount; });
     t.balance = t.venta + t.domis + t.ingresos - t.gastos;
     return t;
   }
@@ -70,6 +75,7 @@
     const x = day(C, date), venta = num(x.venta), jugos = num(x.jugos), rec = num(x.recibido), dv = domisVal(C, x), tr = trSum(x);
     const g = C.tx.filter(t => t.date === date && t.type === 'gasto').reduce((a, t) => a + t.amount, 0);
     const ing = C.tx.filter(t => t.date === date && t.type === 'ingreso').reduce((a, t) => a + t.amount, 0);
+    const eg = C.tx.filter(t => t.date === date && isEgreso(t)).reduce((a, t) => a + t.amount, 0);
     const bal = venta + dv + ing - g;
     return '<div class="cj-k">' +
       card('🧾 Venta total', money(venta), 'Incluye los jugos') +
@@ -77,12 +83,14 @@
       card('🍔 Venta sin jugos', money(venta - jugos), '') +
       card('🛵 Domis', money(dv), num(x.domis) + ' × ' + money(x.dp || C.domiPrice)) +
       card('💵 Recibido efectivo', money(rec), pct(rec, venta) + ' de la venta') +
-      (tr ? card('📲 Transferencias', money(tr), pct(tr, venta) + ' de la venta') + cuadreCard(rec + tr, venta + dv) : card('📲 No efectivo', money(Math.max(venta - rec, 0)), 'Venta − recibido')) +
+      (eg ? card('📤 Egresos de caja', money(eg), 'Gastos pagados con plata de la caja') : '') +
+      (tr ? card('📲 Transferencias', money(tr), pct(tr, venta) + ' de la venta') : card('📲 No efectivo', money(Math.max(venta - rec - eg, 0)), 'Venta − recibido' + (eg ? ' − egresos' : ''))) +
+      (tr || eg ? cuadreCard(rec + tr + eg, venta + dv) : '') +
       card('💸 Gastos del día', money(g), '', 'neg') +
       (ing ? card('➕ Otros ingresos', money(ing), '') : '') +
       '</div><div class="cj-big ' + (bal < 0 ? 'neg' : '') + '"><small>BALANCE DEL DÍA</small><b>' + money(bal) + '</b><span>Venta + domis' + (ing ? ' + otros ingresos' : '') + ' − gastos</span></div>';
   }
-  const cuadreCard = (cobrado, debe) => { const d = cobrado - debe; return card(Math.abs(d) < 1 ? '✅ Caja cuadra' : '⚠️ Caja no cuadra', Math.abs(d) < 1 ? money(cobrado) : (d < 0 ? 'Faltan ' : 'Sobran ') + money(Math.abs(d)), 'Efectivo + transferencias vs venta + domis', Math.abs(d) < 1 ? 'ok' : 'neg'); };
+  const cuadreCard = (cobrado, debe) => { const d = cobrado - debe; return card(Math.abs(d) < 1 ? '✅ Caja cuadra' : '⚠️ Caja no cuadra', Math.abs(d) < 1 ? money(cobrado) : (d < 0 ? 'Faltan ' : 'Sobran ') + money(Math.abs(d)), 'Efectivo + transferencias + egresos de caja vs venta + domis', Math.abs(d) < 1 ? 'ok' : 'neg'); };
   const card = (l, v, s, cls) => '<div class="cj-card' + (cls ? ' ' + cls : '') + '"><small>' + l + '</small><b>' + v + '</b>' + (s ? '<span>' + s + '</span>' : '') + '</div>';
   function bookField(C, k, label, hint) {
     const v = day(C, date)[k];
@@ -90,7 +98,7 @@
   }
   function txRow(C, t, showDate) {
     const tag = tagOf(C, t.tag), prov = provOf(C, t.prov);
-    return '<div class="cj-tx"><i style="background:' + (tag?.color || '#bbb') + '"></i><div class="cj-txm"><b>' + esc(tag?.name || (t.type === 'gasto' ? 'Gasto' : 'Ingreso')) + '</b><span>' + [showDate ? fmtD(t.date) : '', t.inv ? 'Fact. ' + esc(t.inv) : '', prov ? esc(prov.name) : '', t.method ? esc(t.method) : '', t.note ? esc(t.note) : ''].filter(Boolean).join(' · ') + '</span></div><b class="' + (t.type === 'gasto' ? 'cj-neg' : 'cj-pos') + '">' + (t.type === 'gasto' ? '−' : '+') + money(t.amount) + '</b><button class="cj-ico" title="Editar" onclick="CJ.edit(\'' + t.id + '\')">✏️</button><button class="cj-ico" title="Borrar" onclick="CJ.delTx(\'' + t.id + '\')">🗑</button></div>';
+    return '<div class="cj-tx"><i style="background:' + (tag?.color || '#bbb') + '"></i><div class="cj-txm"><b>' + esc(tag?.name || (t.type === 'gasto' ? 'Gasto' : 'Ingreso')) + '</b><span>' + [showDate ? fmtD(t.date) : '', t.inv ? 'Fact. ' + esc(t.inv) : '', prov ? esc(prov.name) : '', t.method ? esc(metName(t.method)) : '', t.note ? esc(t.note) : '', t.byName ? 'por ' + esc(t.byName) : ''].filter(Boolean).join(' · ') + '</span></div><b class="' + (t.type === 'gasto' ? 'cj-neg' : 'cj-pos') + '">' + (t.type === 'gasto' ? '−' : '+') + money(t.amount) + '</b><button class="cj-ico" title="Editar" onclick="CJ.edit(\'' + t.id + '\')">✏️</button><button class="cj-ico" title="Borrar" onclick="CJ.delTx(\'' + t.id + '\')">🗑</button></div>';
   }
   function dueFixed(C) {
     const out = [];
@@ -116,7 +124,7 @@
   }
   function quickForm(C) {
     const tags = C.tags.filter(t => t.type === 'gasto');
-    return '<div class="cj-quick"><input id="qAmt" type="number" inputmode="numeric" placeholder="Valor del gasto"><select id="qTag">' + opt(tags, '', 'Etiqueta') + '</select><select id="qProv">' + opt(C.provs, '', 'Proveedor') + '</select><select id="qMet"><option>Efectivo</option><option>Transferencia</option></select><input id="qInv" placeholder="N° factura (opcional)"><input id="qNote" placeholder="Nota (opcional)"><button class="btn" onclick="CJ.quick()">+ Agregar gasto</button></div>';
+    return '<div class="cj-quick"><input id="qAmt" type="number" inputmode="numeric" placeholder="Valor del gasto"><select id="qTag">' + opt(tags, '', 'Etiqueta') + '</select><select id="qProv">' + opt(C.provs, '', 'Proveedor') + '</select><select id="qMet">' + metOpts('Caja') + '</select><input id="qInv" placeholder="N° factura (opcional)"><input id="qNote" placeholder="Nota (opcional)"><button class="btn" onclick="CJ.quick()">+ Agregar gasto</button></div>';
   }
 
   // ---------- Gastos e ingresos ----------
@@ -132,7 +140,7 @@
       '<div class="grid"><label class="field">Valor<input id="mAmt" type="number" inputmode="numeric" value="' + (e ? e.amount : '') + '"></label><label class="field">Fecha<input id="mDate" type="date" value="' + (e ? e.date : date) + '"></label>' +
       '<label class="field">Etiqueta<select id="mTag">' + opt(tags, e?.tag, 'Sin etiqueta') + '</select></label>' +
       (type === 'gasto' ? '<label class="field">Proveedor<select id="mProv" onchange="CJ.provPick(this.value)">' + opt(C.provs, e?.prov, 'Sin proveedor') + '</select></label><label class="field">N° factura<input id="mInv" value="' + esc(e?.inv || '') + '" placeholder="Opcional"></label>' : '') +
-      '<label class="field">Método<select id="mMet">' + ['Efectivo', 'Transferencia'].map(m => '<option' + (e?.method === m ? ' selected' : '') + '>' + m + '</option>').join('') + '</select></label><label class="field">Nota<input id="mNote" value="' + esc(e?.note || '') + '"></label></div>' +
+      '<label class="field">Método<select id="mMet">' + metOpts(e ? e.method : (type === 'gasto' ? 'Caja' : 'Efectivo')) + '</select></label><label class="field">Nota<input id="mNote" value="' + esc(e?.note || '') + '"></label></div>' +
       '<button class="btn" onclick="CJ.saveTx()">' + (e ? 'Guardar cambios' : 'Agregar') + '</button>' + (e ? ' <button class="btn secondary" onclick="CJ.cancel()">Cancelar</button>' : '') +
       (!tags.length ? '<p class="hint">Aún no hay etiquetas de ' + type + '. Créalas en 🏷️ Etiquetas y proveedores.</p>' : '') + '</div>' +
       periodBar() +
@@ -177,9 +185,8 @@
     const inR = C.tx.filter(x => x.date >= a && x.date <= b), gs = inR.filter(x => x.type === 'gasto');
     const nomG = gs.filter(x => isNomina(C, x)).reduce((s, x) => s + x.amount, 0);
     const gastos = gs.filter(x => !isNomina(C, x)), gTot = gastos.reduce((s, x) => s + x.amount, 0);
-    const gEf = gastos.filter(x => x.method === 'Efectivo').reduce((s, x) => s + x.amount, 0);
-    const iEf = inR.filter(x => x.type === 'ingreso' && x.method === 'Efectivo').reduce((s, x) => s + x.amount, 0);
-    const cobrado = t.recibido + t.tr, debe = t.venta + t.domis, dif = cobrado - debe;
+    const gEf = gastos.filter(x => x.method === 'Efectivo').reduce((s, x) => s + x.amount, 0), gCaja = gs.filter(isEgreso).reduce((s, x) => s + x.amount, 0);
+    const cobrado = t.recibido + t.egresos + t.tr, debe = t.venta + t.domis, dif = cobrado - debe;
     const entradas = t.venta + t.domis + t.ingresos, bruta = entradas - gTot;
     const nomina = typeof window.TOQUIN_PAYRANGE === 'function' ? window.TOQUIN_PAYRANGE(a, b) : 0, dad = typeof window.TOQUIN_DADRANGE === 'function' ? window.TOQUIN_DADRANGE(a, b) : 0, neta = bruta - nomina - dad;
     const pc = v => entradas ? ' <em>' + pct(v, entradas) + '</em>' : '';
@@ -187,11 +194,10 @@
     const accs = [...new Set([...C.accounts, ...Object.keys(t.acc)])].filter(n => t.acc[n]);
     const SPLIT = [['Sueldo Toquijefes', 40], ['Abono a préstamo', 30], ['Colchón', 20], ['Reinversión', 10]];
     return '<div class="panel cj-cierre"><h2>🧮 Cierre ' + (a === b ? 'del día' : 'del periodo') + '</h2>' +
-      '<h3>💰 Cómo entró la plata</h3>' + L('💵 Efectivo', t.recibido) + accs.map(n => L('↳ 📲 ' + esc(n), t.acc[n], 'sub')).join('') + L('📲 Total transferencias', t.tr) + L('Total cobrado', cobrado, 'tot') +
+      '<h3>💰 Cómo entró la plata</h3>' + L('💵 Efectivo contado en caja', t.recibido) + (t.egresos ? L('📤 Egresos pagados con plata de la caja', t.egresos) : '') + accs.map(n => L('↳ 📲 ' + esc(n), t.acc[n], 'sub')).join('') + L('📲 Total transferencias', t.tr) + L('Total cobrado', cobrado, 'tot') +
       L('🧾 Venta anotada (con jugos)', t.venta) + L('🛵 Domis (' + t.ndomis + ')', t.domis) +
       (t.venta || cobrado ? '<div class="cj-chk ' + (Math.abs(dif) < 1 ? 'ok' : 'bad') + '">' + (Math.abs(dif) < 1 ? '✅ La caja cuadra: lo cobrado es igual a venta + domis' : '⚠️ La caja no cuadra: ' + (dif < 0 ? 'faltan ' : 'sobran ') + money(Math.abs(dif)) + ' (cobrado ' + money(cobrado) + ' vs venta + domis ' + money(debe) + ')') + '</div>' : '') +
-      '<h3>💸 Lo que salió</h3>' + L('Gastos en efectivo', gEf) + L('Gastos por transferencia', gTot - gEf) + L('Total gastos', gTot, 'tot neg') + (nomG ? '<p class="hint">Adelantos de nómina registrados: ' + money(nomG) + ' (no se restan aquí porque ya van en la nómina).</p>' : '') +
-      '<div class="cj-chk info">💵 Efectivo que debe haber en caja: <b>' + money(t.recibido + iEf - gEf) + '</b><br><small>Efectivo recibido' + (iEf ? ' + otros ingresos en efectivo' : '') + ' − gastos pagados en efectivo</small></div>' +
+      '<h3>💸 Lo que salió</h3>' + L('Salió de la caja', gCaja) + L('Efectivo (no de la caja)', gEf) + L('Por transferencia', gTot - gEf - gCaja) + L('Total gastos', gTot, 'tot neg') + (nomG ? '<p class="hint">Adelantos de nómina registrados: ' + money(nomG) + ' (no se restan aquí porque ya van en la nómina).</p>' : '') +
       '<h3>📈 Resultado</h3>' + L('Total entradas', entradas, '', pc(entradas)) + L('− Gastos', -gTot, '', pc(gTot)) +
       '<div class="cj-big ' + (bruta < 0 ? 'neg' : '') + '" style="background:#f47721"><small>GANANCIA BRUTA</small><b>' + money(bruta) + '</b><span>' + pct(bruta, entradas) + ' de las entradas</span></div>' +
       L('− Nómina del periodo (según horario)', -nomina, '', pc(nomina)) +
@@ -241,6 +247,7 @@
 
   function render() {
     const C = st();
+    if (window.TOQUIN_CAJA_PULL && Date.now() - lastPull > 15000) { lastPull = Date.now(); window.TOQUIN_CAJA_PULL().then(ch => { if (ch && document.querySelector('.cj')) rr(); }).catch(() => {}); }
     const tabs = [['dia', '📒 Cuaderno'], ['mov', '💸 Gastos e ingresos'], ['rep', '📊 Reportes'], ['conf', '🏷️ Etiquetas y proveedores']];
     return '<style>' + CSS + '</style><div class="cj"><h1>Caja diaria</h1><div class="cj-tabs">' + tabs.map(([k, l]) => '<button class="' + (view === k ? 'on' : '') + '" onclick="CJ.view(\'' + k + '\')">' + l + '</button>').join('') + '</div>' +
       (view === 'dia' ? vDia(C) : view === 'mov' ? vMov(C) : view === 'rep' ? vRep(C) : vConf(C)) + '</div>';
@@ -251,7 +258,7 @@
     const C = st(), t = totals(C, a, b);
     if (!t.venta && !t.gastos && !t.ingresos) return '';
     return '<div class="panel cj-sum" style="border:2px dashed #f47721;background:#fff6ea"><h2>📒 Según la Caja diaria</h2>' +
-      [['Venta total (con jugos)', t.venta], ['Recibido en efectivo', t.recibido], ['No efectivo (venta − recibido)', Math.max(t.venta - t.recibido, 0)], ['Domis (' + t.ndomis + ')', t.domis], ['Otros ingresos', t.ingresos], ['Gastos registrados', t.gastos]].map(([l, v]) => '<div class="row" style="margin:5px 0"><span>' + l + '</span><b>' + money(v) + '</b></div>').join('') +
+      [['Venta total (con jugos)', t.venta], ['Recibido en efectivo', t.recibido], ['Egresos pagados con plata de la caja', t.egresos], ['No efectivo (venta − recibido)', Math.max(t.venta - t.recibido, 0)], ['Domis (' + t.ndomis + ')', t.domis], ['Otros ingresos', t.ingresos], ['Gastos registrados', t.gastos]].map(([l, v]) => '<div class="row" style="margin:5px 0"><span>' + l + '</span><b>' + money(v) + '</b></div>').join('') +
       '<button class="btn secondary" onclick="CJ.toClose(\'' + a + '\',\'' + b + '\')">Pasar efectivo, domis y gastos al cierre</button><p class="hint">Revisa los valores y luego toca "Guardar y calcular". Las transferencias repártelas en las cuentas. Si en los gastos hay adelantos de nómina, no los pases a compras (ya se descuentan en la nómina).</p></div>';
   }
 
@@ -303,7 +310,7 @@
     },
     edit: id => { editId = id; view = 'mov'; rr(); window.scrollTo(0, 0); },
     cancel: () => { editId = null; rr(); },
-    delTx: id => { if (!confirm('¿Borrar este movimiento?')) return; const C = st(); C.tx = C.tx.filter(t => t.id !== id); commit(); },
+    delTx: id => { if (!confirm('¿Borrar este movimiento?')) return; const C = st(); C.tx = C.tx.filter(t => t.id !== id); C.delTx ||= []; if (!C.delTx.includes(id)) C.delTx.push(id); commit(); },
     payFixed: (id, d) => { const C = st(), f = C.fixed.find(x => x.id === id); if (!f) return; tx(C, {date: d, type: 'gasto', amount: f.amount, tag: f.tag || '', prov: f.prov || '', method: 'Transferencia', note: f.name, fixed: f.id}); commit(); },
     suggest: () => { const C = st(); SUGGESTED.forEach(([n, t], i) => { if (!C.tags.some(x => x.name === n)) C.tags.push({id: uid(), name: n, type: t, color: COLORS[i % COLORS.length]}); }); commit(); },
     addTag: () => { const C = st(), n = document.getElementById('tName').value.trim(); if (!n) return; C.tags.push({id: uid(), name: n, type: document.getElementById('tType').value, color: document.getElementById('tColor').value}); commit(); },
@@ -315,7 +322,7 @@
     addFixed: () => { const C = st(), n = document.getElementById('fName').value.trim(), amount = num(document.getElementById('fAmt').value), d = num(document.getElementById('fDay').value); if (!n || !amount || d < 1 || d > 31) return alert('Completa nombre, valor y día (1 a 31).'); C.fixed.push({id: uid(), name: n, amount, day: d, tag: document.getElementById('fTag').value, prov: document.getElementById('fProv').value}); commit(); },
     delFixed: id => { if (!confirm('¿Borrar este pago fijo?')) return; const C = st(); C.fixed = C.fixed.filter(f => f.id !== id); commit(); },
     domiPrice: v => { const C = st(), n = num(v); if (n > 0) { C.domiPrice = n; commit(); } },
-    toClose: (a, b) => { const t = totals(st(), a, b), set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; }; set('cCash', t.recibido); set('cDom', t.domis); set('cCogs', t.gastos); alert('Listo. Revisa los valores, reparte las transferencias en las cuentas y toca "Guardar y calcular".'); }
+    toClose: (a, b) => { const t = totals(st(), a, b), set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; }; set('cCash', t.recibido + t.egresos); set('cDom', t.domis); set('cCogs', t.gastos); alert('Listo. Revisa los valores, reparte las transferencias en las cuentas y toca "Guardar y calcular".'); }
   };
   window.TOQUIN_CAJA = {render, summary};
 })();

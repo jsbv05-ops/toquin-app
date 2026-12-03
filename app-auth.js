@@ -91,9 +91,23 @@
       catch(e){alert(e.message);}
     });
   }
+  // Une los movimientos de Caja de la nube con los locales para no borrar lo que anotó otra persona (p. ej. el Toquijefe).
+  function mergeCaja(local,remote){
+    const R=remote?.caja;if(!R)return false;
+    if(!local.caja){local.caja=JSON.parse(JSON.stringify(R));return true;}
+    const L=local.caja,del=new Set([...(L.delTx||[]),...(R.delTx||[])]),ids=new Set((L.tx||[]).map(t=>t.id));let ch=false;
+    L.tx||=[];
+    (R.tx||[]).forEach(t=>{if(t&&!ids.has(t.id)&&!del.has(t.id)){L.tx.push(t);ch=true;}});
+    const n=L.tx.length;L.tx=L.tx.filter(t=>!del.has(t.id));if(L.tx.length!==n)ch=true;
+    L.delTx=[...del].slice(-800);
+    return ch;
+  }
   function listenSync(){
     if(window.__toqSync)return;window.__toqSync=true;
-    window.addEventListener('toquin-state-changed', async event => { try { await client.from('app_state').upsert({id:'main',data:event.detail,updated_by:user.id,updated_at:new Date().toISOString()}); } catch(e) { console.warn('sync failed',e); } });
+    let chain=Promise.resolve();
+    const remote=async()=>{const {data}=await client.from('app_state').select('data').eq('id','main').maybeSingle();return data?.data||null;};
+    window.TOQUIN_CAJA_PULL=async()=>{const r=await remote();if(!r||!window.TOQUIN_LEGACY)return false;const S=window.TOQUIN_LEGACY.getState(),ch=mergeCaja(S,r);if(ch)try{localStorage.setItem('toquin-v1',JSON.stringify(S));}catch(e){}return ch;};
+    window.addEventListener('toquin-state-changed', () => { chain=chain.then(async()=>{ try { const S=window.TOQUIN_LEGACY.getState(),r=await remote(); if(r)mergeCaja(S,r); await client.from('app_state').upsert({id:'main',data:S,updated_by:user.id,updated_at:new Date().toISOString()}); } catch(e) { console.warn('sync failed',e); } }); });
   }
   async function opsHome(){
     const {data}=await client.from('app_state').select('data,updated_at').eq('id','main').maybeSingle();
@@ -148,7 +162,7 @@
   }
   async function ordersHome(isRequester,tab){
     if(tab)ordersTab=tab;
-    const tabs=isRequester?[['pedido','Pedido'],['inventario','Inventario'],['historial','Mis pedidos']]:[['pedidos','Pedidos'],['inventario','Inventario'],['produccion','Producción<span data-prod-badge>'+(prodUnread?' ('+prodUnread+')':'')+'</span>']];
+    const tabs=isRequester?[['pedido','Pedido'],['inventario','Inventario'],['historial','Mis pedidos']]:[['pedidos','Pedidos'],['inventario','Inventario'],['produccion','Producción<span data-prod-badge>'+(prodUnread?' ('+prodUnread+')':'')+'</span>']].concat(profile.role==='toquijefe'?[['gastos','Gastos del día']]:[]);
     if(!tabs.some(t=>t[0]===ordersTab))ordersTab=tabs[0][0];
     root.innerHTML=header()+'<div class="tabs">'+tabs.map(([k,l])=>'<button class="tab '+(k===ordersTab?'active':'')+'" data-otab="'+k+'">'+l+'</button>').join('')+'</div><div id="ordersBody"><p class="muted">Cargando…</p></div>';
     bindHeader();
@@ -159,9 +173,45 @@
       else if(ordersTab==='inventario')await (isRequester?tachuInventory(body):viewInventory(body));
       else if(ordersTab==='historial')await orderHistory(body);
       else if(ordersTab==='produccion')await productionReports(body);
+      else if(ordersTab==='gastos')await jefeGastos(body);
       else await buyerOrders(body);
     }catch(e){body.innerHTML=box(h(e.message||String(e)));}
     watchOrders(isRequester);
+  }
+  // Gastos del día para el Toquijefe: se guardan en la misma Caja diaria de la Toquijefa.
+  let gDate=null;
+  const isoDay=d=>{const z=new Date(d.getTime()-d.getTimezoneOffset()*60000);return z.toISOString().slice(0,10);};
+  const cop=v=>new Intl.NumberFormat('es-CO',{style:'currency',currency:'COP',maximumFractionDigits:0}).format(v||0);
+  const GMET=[['Caja','💵 Salió de la caja'],['Efectivo','Efectivo (no de la caja)'],['Transferencia','Transferencia']];
+  async function jefeGastos(body,msg){
+    const {data:C,error}=await client.rpc('caja_get');if(error)throw error;
+    gDate||=isoDay(new Date());
+    const tags=(C?.tags||[]).filter(t=>t.type==='gasto'),provs=C?.provs||[],nm=(l,id)=>l.find(x=>x.id===id)?.name||'';
+    const list=(C?.tx||[]).filter(t=>t.date===gDate&&t.type==='gasto').sort((a,b)=>(b.ts||0)-(a.ts||0)),tot=list.reduce((a,t)=>a+(Number(t.amount)||0),0);
+    const sel=(id,l,empty)=>'<select id="'+id+'"><option value="">'+empty+'</option>'+l.map(x=>'<option value="'+h(x.id)+'">'+h(x.name)+'</option>').join('')+'</select>';
+    const shift=n=>{const d=new Date(gDate+'T12:00');d.setDate(d.getDate()+n);gDate=isoDay(d);jefeGastos(body);};
+    body.innerHTML='<h1>Gastos del día</h1><p class="muted">Lo que anotes aquí aparece en la Caja diaria de la Toquijefa.</p>'+
+      box('<h2>Nuevo gasto</h2><div class="grid"><label class="field">Valor<input id="gAmt" type="number" inputmode="numeric" placeholder="0"></label><label class="field">Fecha<input id="gDate" type="date" value="'+gDate+'"></label><label class="field">Etiqueta'+sel('gTag',tags,'Sin etiqueta')+'</label><label class="field">Proveedor'+sel('gProv',provs,'Sin proveedor')+'</label><label class="field">¿Cómo se pagó?<select id="gMet">'+GMET.map(([v,l])=>'<option value="'+v+'">'+l+'</option>').join('')+'</select></label><label class="field">N° factura<input id="gInv" placeholder="Opcional"></label><label class="field">Nota<input id="gNote" placeholder="Opcional"></label></div><button class="btn" id="gSave" style="width:100%;padding:13px">+ Agregar gasto</button><p class="hint" id="gMsg">'+h(msg||'')+'</p>')+
+      box('<div class="row"><button class="btn secondary" id="gPrev">‹</button><b>'+h(new Date(gDate+'T12:00').toLocaleDateString('es-CO',{weekday:'long',day:'numeric',month:'long'}))+'</b><button class="btn secondary" id="gNext">›</button></div><div class="row" style="margin:10px 0"><span>Total gastos del día</span><b>'+cop(tot)+'</b></div>'+
+        (list.length?list.map(t=>'<div class="item"><div style="flex:1"><b>'+h(nm(tags,t.tag)||nm(C.tags||[],t.tag)||'Gasto')+'</b> · '+cop(t.amount)+'<div class="hint">'+[nm(provs,t.prov),(GMET.find(m=>m[0]===t.method)||[0,t.method||''])[1],t.inv?'Fact. '+t.inv:'',t.note,t.byName?'por '+t.byName:''].filter(Boolean).map(h).join(' · ')+'</div></div>'+(t.by===user.id?'<button class="btn danger" data-gdel="'+h(t.id)+'">×</button>':'')+'</div>').join(''):'<p class="hint">Sin gastos este día.</p>'));
+    document.getElementById('gPrev').onclick=()=>shift(-1);
+    document.getElementById('gNext').onclick=()=>shift(1);
+    document.getElementById('gSave').onclick=async()=>{
+      const amount=Number(String(document.getElementById('gAmt').value).replace(/[^0-9]/g,''));
+      const m=document.getElementById('gMsg');
+      if(!amount)return m.textContent='Escribe el valor del gasto.';
+      const date=document.getElementById('gDate').value||gDate,prov=document.getElementById('gProv').value;
+      const b=document.getElementById('gSave');b.disabled=true;
+      const {error:e}=await client.rpc('caja_add_tx',{t:{amount,date,tag:document.getElementById('gTag').value||(provs.find(p=>p.id===prov)?.tag||''),prov,method:document.getElementById('gMet').value,inv:document.getElementById('gInv').value.trim(),note:document.getElementById('gNote').value.trim()}});
+      if(e){b.disabled=false;return m.textContent=e.message;}
+      gDate=date;jefeGastos(body,'Gasto guardado ✓');
+    };
+    body.querySelectorAll('[data-gdel]').forEach(b=>b.onclick=async()=>{
+      if(!confirm('¿Borrar este gasto?'))return;
+      const {error:e}=await client.rpc('caja_del_tx',{tid:b.dataset.gdel});
+      if(e)return alert(e.message);
+      jefeGastos(body,'Gasto borrado');
+    });
   }
   async function tachuOrder(body){
     const inventory=await loadInventory();
