@@ -257,7 +257,7 @@
     const C = st(), t = totals(C, a, b);
     if (!t.venta && !t.gastos && !t.ingresos) return '';
     return '<div class="panel cj-sum" style="border:2px dashed #f47721;background:#fff6ea"><h2>📒 Según la Caja diaria</h2>' +
-      [['Venta total (con jugos)', t.venta], ['Recibido en efectivo', t.recibido], ['Egresos pagados con plata de la caja', t.egresos], ['Transferencias (cuaderno)', t.tr], ['No efectivo (venta − recibido)', Math.max(t.venta - t.recibido, 0)], ['Domis (' + t.ndomis + ')', t.domis], ['Otros ingresos', t.ingresos], ['Gastos registrados', t.gastos]].map(([l, v]) => '<div class="row" style="margin:5px 0"><span>' + l + '</span><b>' + money(v) + '</b></div>').join('') +
+      [['Venta total (con jugos)', t.venta], ['Recibido en efectivo', t.recibido], ['Egresos pagados con plata de la caja', t.egresos], ['Transferencias (cuaderno)', t.tr], ['Domis (' + t.ndomis + ')', t.domis], ['Otros ingresos', t.ingresos], ['Gastos registrados', t.gastos]].map(([l, v]) => '<div class="row" style="margin:5px 0"><span>' + l + '</span><b>' + money(v) + '</b></div>').join('') +
       '<button class="btn secondary" onclick="CJ.toClose(\'' + a + '\',\'' + b + '\')">Pasar efectivo, domis y gastos al cierre</button><p class="hint">Revisa los valores y luego toca "Guardar y calcular". Las transferencias sepáralas por cuenta abajo: la app te dice si el total cuadra con el cuaderno. Si en los gastos hay adelantos de nómina, no los pases a compras (ya se descuentan en la nómina).</p></div>';
   }
 
