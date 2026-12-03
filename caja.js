@@ -51,7 +51,7 @@
   }
 
   const day = (C, d) => C.days[d] || {};
-  const trSum = x => Object.values(x.tr || {}).reduce((a, v) => a + num(v), 0);
+  const trSum = x => num(x.trT) + Object.values(x.tr || {}).reduce((a, v) => a + num(v), 0);
   const isNomina = (C, t) => /n[oó]mina/i.test(tagOf(C, t.tag)?.name || '');
   const domisVal = (C, x) => num(x.domis) * (x.dp || C.domiPrice);
   const tagOf = (C, id) => C.tags.find(t => t.id === id);
@@ -115,7 +115,7 @@
     return '<div class="cj-date"><button class="btn secondary" onclick="CJ.shift(-1)">‹</button><input type="date" value="' + date + '" onchange="CJ.date(this.value)"><button class="btn secondary" onclick="CJ.shift(1)">›</button>' + (date !== today() ? '<button class="btn secondary" onclick="CJ.date(\'' + today() + '\')">Hoy</button>' : '') + '</div>' +
       '<h2 class="cj-h">📒 Cuaderno · ' + fmtD(date) + '</h2>' +
       '<div class="cj-book">' + bookField(C, 'recibido', '💵 Recibido', 'Efectivo') + bookField(C, 'jugos', '🍹 Jugos', 'Ya va dentro de la venta') + bookField(C, 'venta', '🧾 Venta', 'Venta total del día') + bookField(C, 'domis', '🛵 Domis', 'Cantidad · ' + money(C.domiPrice) + ' c/u') + '</div>' +
-      '<div class="panel cj-trp"><h3>📲 Transferencias del día</h3><div class="cj-trs">' + C.accounts.map(n => '<label class="cj-tri"><span>' + esc(n) + '</span><input type="number" inputmode="numeric" min="0" placeholder="0" value="' + (day(C, date).tr?.[n] ?? '') + '" oninput="CJ.setTr(\'' + esc(n).replace(/'/g, '') + '\',this.value)"></label>').join('') + '</div><p class="hint">Agrega o quita cuentas en 🏷️ Etiquetas y proveedores.</p></div>' +
+      '<div class="panel cj-trp"><h3>📲 Transferencias del día</h3><div class="cj-trs"><label class="cj-tri"><span>Total transferencias</span><input type="number" inputmode="numeric" min="0" placeholder="0" value="' + (trSum(day(C, date)) || '') + '" oninput="CJ.setTrT(this.value)"></label></div><p class="hint">Todo junto (Nequi, Daviplata, Crediservir…). Se separan por cuenta en el cierre de quincena.</p></div>' +
       '<div id="cjCalc">' + calcDay(C) + '</div>' +
       (due.length ? '<div class="panel cj-due"><h3>⏰ Pagos fijos próximos</h3>' + due.map(({f, d}) => '<div class="cj-row"><span><b>' + esc(f.name) + '</b> · ' + fmtD(d) + '</span><span><b>' + money(f.amount) + '</b> <button class="btn" onclick="CJ.payFixed(\'' + f.id + '\',\'' + d + '\')">Registrar</button></span></div>').join('') + '</div>' : '') +
       '<div class="panel"><h3>💸 Gastos e ingresos del día</h3>' + quickForm(C) + (gToday.length ? gToday.map(t => txRow(C, t)).join('') : '<p class="hint">Sin movimientos este día.</p>') + '</div>' +
@@ -224,8 +224,7 @@
   // ---------- Etiquetas, proveedores y pagos fijos ----------
   function vConf(C) {
     const tagRow = t => '<div class="cj-row cj-edit"><input type="color" value="' + t.color + '" onchange="CJ.tagSet(\'' + t.id + '\',\'color\',this.value)"><input value="' + esc(t.name) + '" onchange="CJ.tagSet(\'' + t.id + '\',\'name\',this.value)"><span class="cj-badge ' + (t.type === 'gasto' ? 'neg' : 'pos') + '">' + t.type + '</span><button class="cj-ico" onclick="CJ.delTag(\'' + t.id + '\')">🗑</button></div>';
-    return '<div class="panel"><h3>📲 Cuentas para transferencias</h3>' + C.accounts.map(n => '<div class="cj-row"><b>' + esc(n) + '</b><button class="cj-ico" onclick="CJ.delAcc(\'' + esc(n) + '\')">🗑</button></div>').join('') + '<div class="cj-row cj-add"><input id="aName" placeholder="Nueva cuenta (ej: Bancolombia)"><button class="btn" onclick="CJ.addAcc()">Agregar</button></div></div>' +
-      '<div class="panel"><h3>🏷️ Etiquetas</h3>' + (C.tags.length ? C.tags.map(tagRow).join('') : '<p class="hint">Aún no hay etiquetas.</p><button class="btn secondary" onclick="CJ.suggest()">Agregar etiquetas sugeridas</button>') +
+    return '<div class="panel"><h3>🏷️ Etiquetas</h3>' + (C.tags.length ? C.tags.map(tagRow).join('') : '<p class="hint">Aún no hay etiquetas.</p><button class="btn secondary" onclick="CJ.suggest()">Agregar etiquetas sugeridas</button>') +
       '<div class="cj-row cj-add"><input id="tName" placeholder="Nueva etiqueta"><select id="tType"><option value="gasto">Gasto</option><option value="ingreso">Ingreso</option></select><input id="tColor" type="color" value="' + COLORS[C.tags.length % COLORS.length] + '"><button class="btn" onclick="CJ.addTag()">Agregar</button></div></div>' +
       '<div class="panel"><h3>🚚 Proveedores</h3>' + (C.provs.length ? C.provs.map(p => '<div class="cj-row cj-edit"><input value="' + esc(p.name) + '" onchange="CJ.provSet(\'' + p.id + '\',\'name\',this.value)"><input placeholder="Teléfono" inputmode="tel" value="' + esc(p.phone || '') + '" onchange="CJ.provSet(\'' + p.id + '\',\'phone\',this.value)"><select onchange="CJ.provSet(\'' + p.id + '\',\'tag\',this.value)">' + opt(C.tags.filter(t => t.type === 'gasto'), p.tag, 'Etiqueta por defecto') + '</select><button class="cj-ico" onclick="CJ.delProv(\'' + p.id + '\')">🗑</button></div>').join('') : '<p class="hint">Aún no hay proveedores.</p>') +
       '<div class="cj-row cj-add"><input id="pName" placeholder="Nuevo proveedor"><input id="pPhone" placeholder="Teléfono" inputmode="tel"><button class="btn" onclick="CJ.addProv()">Agregar</button></div></div>' +
@@ -258,8 +257,8 @@
     const C = st(), t = totals(C, a, b);
     if (!t.venta && !t.gastos && !t.ingresos) return '';
     return '<div class="panel cj-sum" style="border:2px dashed #f47721;background:#fff6ea"><h2>📒 Según la Caja diaria</h2>' +
-      [['Venta total (con jugos)', t.venta], ['Recibido en efectivo', t.recibido], ['Egresos pagados con plata de la caja', t.egresos], ['No efectivo (venta − recibido)', Math.max(t.venta - t.recibido, 0)], ['Domis (' + t.ndomis + ')', t.domis], ['Otros ingresos', t.ingresos], ['Gastos registrados', t.gastos]].map(([l, v]) => '<div class="row" style="margin:5px 0"><span>' + l + '</span><b>' + money(v) + '</b></div>').join('') +
-      '<button class="btn secondary" onclick="CJ.toClose(\'' + a + '\',\'' + b + '\')">Pasar efectivo, domis y gastos al cierre</button><p class="hint">Revisa los valores y luego toca "Guardar y calcular". Las transferencias repártelas en las cuentas. Si en los gastos hay adelantos de nómina, no los pases a compras (ya se descuentan en la nómina).</p></div>';
+      [['Venta total (con jugos)', t.venta], ['Recibido en efectivo', t.recibido], ['Egresos pagados con plata de la caja', t.egresos], ['Transferencias (cuaderno)', t.tr], ['No efectivo (venta − recibido)', Math.max(t.venta - t.recibido, 0)], ['Domis (' + t.ndomis + ')', t.domis], ['Otros ingresos', t.ingresos], ['Gastos registrados', t.gastos]].map(([l, v]) => '<div class="row" style="margin:5px 0"><span>' + l + '</span><b>' + money(v) + '</b></div>').join('') +
+      '<button class="btn secondary" onclick="CJ.toClose(\'' + a + '\',\'' + b + '\')">Pasar efectivo, domis y gastos al cierre</button><p class="hint">Revisa los valores y luego toca "Guardar y calcular". Las transferencias sepáralas por cuenta abajo: la app te dice si el total cuadra con el cuaderno. Si en los gastos hay adelantos de nómina, no los pases a compras (ya se descuentan en la nómina).</p></div>';
   }
 
   const tx = (C, o) => { C.tx.push({id: uid(), ts: Date.now(), ...o}); };
@@ -273,6 +272,14 @@
     type: t => { if (editId) { const e = st().tx.find(x => x.id === editId); if (e) e.type = t; } txType = t; rr(); },
     oneDay: d => { if (d) { oneDay = d; rr(); } },
     oneShift: n => { oneDay = addDays(oneDay, n); rr(); },
+    setTrT: v => {
+      const C = st(), x = (C.days[date] ||= {});
+      delete x.tr;
+      if (v === '') delete x.trT; else x.trT = num(v);
+      if (!Object.keys(x).filter(z => z !== 'dp').length) delete C.days[date];
+      const el = document.getElementById('cjCalc'); if (el) el.innerHTML = calcDay(C);
+      saveSoon();
+    },
     setTr: (n, v) => {
       const C = st(), x = (C.days[date] ||= {});
       x.tr ||= {};
@@ -324,5 +331,5 @@
     domiPrice: v => { const C = st(), n = num(v); if (n > 0) { C.domiPrice = n; commit(); } },
     toClose: (a, b) => { const t = totals(st(), a, b), set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; }; set('cCash', t.recibido + t.egresos); set('cDom', t.domis); set('cCogs', t.gastos); alert('Listo. Revisa los valores, reparte las transferencias en las cuentas y toca "Guardar y calcular".'); }
   };
-  window.TOQUIN_CAJA = {render, summary};
+  window.TOQUIN_CAJA = {render, summary, trTotal: (a, b) => totals(st(), a, b).tr};
 })();
