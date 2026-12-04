@@ -33,6 +33,12 @@
       set(v) { D.set.call(this, fromCode(v)); }
     });
     D.set.call(el, fromCode(start));
+    // En celulares, al poner los puntos mientras se escribe a veces no llega el aviso de cambio: se manda al salir de la casilla.
+    let startV = '', fired = false;
+    el.addEventListener('focus', () => { startV = D.get.call(el); fired = false; });
+    el.addEventListener('change', () => { fired = true; }, true);
+    el.addEventListener('blur', () => { if (!fired && D.get.call(el) !== startV) { fired = true; el.dispatchEvent(new Event('change', {bubbles: true})); } });
+    el.addEventListener('keydown', e => { if (e.key === 'Enter' && el.tagName === 'INPUT') el.blur(); });
     el.addEventListener('input', () => {
       const s = D.get.call(el), pos = el.selectionStart ?? s.length;
       const before = s.slice(0, pos).replace(/[^0-9]/g, '').length, f = fromUser(s);

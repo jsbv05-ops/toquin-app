@@ -37,13 +37,13 @@
     if(canSeeReports()){refreshProdBadge();watchProduction();}
     if(['admin','toquijefa'].includes(profile.role)){
       if(window.TOQUIN_RECIPES) await window.TOQUIN_RECIPES.init({role:profile.role,getAccessToken:recipeAccessToken});
-      if(window.TOQUIN_HOME&&profile.role==='toquijefa')window.TOQUIN_HOME.init({client,role:profile.role,goHome:()=>window.enter('camila')});
+      if(window.TOQUIN_HOME)window.TOQUIN_HOME.init({client,role:profile.role,name:profile.role==='admin'?(profile.display_name||'JuanChef'):'Camila',goHome:()=>window.enter('camila'),tools:()=>[['🗓️','Horario',()=>window.go('schedule')],['💵','Nómina',()=>window.go('payroll')],['📒','Caja diaria',()=>window.go('caja')],['🔒','Cierre',()=>window.go('close')],['📚','Historial',()=>window.openHist?window.openHist(''):window.go('history')],['🍔','Recetas',()=>window.TOQUIN_RECIPES?.open()],['🥬','MP',()=>window.TOQUIN_RECIPES?.openMP()],['🏭','Producción',()=>window.TOQUIN_PRODUCTION?.open(),prodUnread]].concat(profile?.role==='admin'?[['👥','Usuarios',()=>window.toqUsers?.()]]:[]).map(([icon,label,run,badge])=>({icon,label,run,badge}))});
       window.TOQUIN_RETURN_STAFF=opsHome;
       return opsHome();
     }
     if(profile.role==='toquijefe'){
       if(window.TOQUIN_RECIPES) await window.TOQUIN_RECIPES.init({role:profile.role,getAccessToken:recipeAccessToken});
-      if(window.TOQUIN_HOME)window.TOQUIN_HOME.init({client,role:profile.role,goHome:()=>ordersHome(false,'inicio')});
+      if(window.TOQUIN_HOME)window.TOQUIN_HOME.init({client,role:profile.role,name:String(profile.display_name||'Toquijefe').split(' ')[0],goHome:()=>ordersHome(false,'inicio'),tools:()=>[['🧾','Pedidos','pedidos'],['📦','Inventario','inventario'],['🏭','Producción','produccion',prodUnread],['💸','Gastos del día','gastos'],['📊','Reporte de gastos','repgastos'],['🍔','Recetas','recetas'],['🥬','MP','mp']].map(([icon,label,k,badge])=>({icon,label,badge,run:()=>k==='recetas'?window.TOQUIN_RECIPES?.open():k==='mp'?window.TOQUIN_RECIPES?.openMP():ordersHome(false,k)}))});
       window.TOQUIN_RETURN_STAFF=()=>ordersHome(false,'inicio');
       return ordersHome(false,'inicio');
     }
@@ -168,9 +168,9 @@
   }
   async function ordersHome(isRequester,tab){
     if(tab)ordersTab=tab;
-    const tabs=isRequester?[['pedido','Pedido'],['inventario','Inventario'],['historial','Mis pedidos']]:(profile.role==='toquijefe'&&window.TOQUIN_HOME?[['inicio','Inicio']]:[]).concat([['pedidos','Pedidos'],['inventario','Inventario'],['produccion','Producción<span data-prod-badge>'+(prodUnread?' ('+prodUnread+')':'')+'</span>']].concat(profile.role==='toquijefe'?[['gastos','Gastos del día'],['repgastos','Reporte de gastos'],['recetas','Recetas'],['mp','MP']]:[]));
+    const tabs=isRequester?[['pedido','Pedido'],['inventario','Inventario'],['historial','Mis pedidos']]:(profile.role==='toquijefe'&&window.TOQUIN_HOME?[['inicio','🏠 Inicio']]:[]).concat([['pedidos','Pedidos'],['inventario','Inventario'],['produccion','Producción<span data-prod-badge>'+(prodUnread?' ('+prodUnread+')':'')+'</span>']].concat(profile.role==='toquijefe'?[['gastos','Gastos del día'],['repgastos','Reporte de gastos'],['recetas','Recetas'],['mp','MP']]:[]));
     if(!tabs.some(t=>t[0]===ordersTab))ordersTab=tabs[0][0];
-    root.innerHTML=header()+'<div class="tabs">'+tabs.map(([k,l])=>'<button class="tab '+(k===ordersTab?'active':'')+'" data-otab="'+k+'">'+l+'</button>').join('')+'</div><div id="ordersBody"><p class="muted">Cargando…</p></div>';
+    root.innerHTML=header()+(ordersTab==='inicio'?'':'<div class="tabs">'+tabs.map(([k,l])=>'<button class="tab '+(k===ordersTab?'active':'')+'" data-otab="'+k+'">'+l+'</button>').join('')+'</div>')+'<div id="ordersBody"><p class="muted">Cargando…</p></div>';
     bindHeader();
     root.querySelectorAll('[data-otab]').forEach(b=>b.onclick=()=>{const k=b.dataset.otab;if(k==='recetas'||k==='mp'){if(!window.TOQUIN_RECIPES)return;ordersTab='pedidos';return k==='mp'?window.TOQUIN_RECIPES.openMP():window.TOQUIN_RECIPES.open();}ordersHome(isRequester,k);});
     const body=document.getElementById('ordersBody');

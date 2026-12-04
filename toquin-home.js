@@ -1,5 +1,5 @@
 /* TOQUIN APP · Inicio de los Toquijefes: resumen de la quincena, alertas de costos y Toquín, la mascota.
-   Solo para los roles toquijefa y toquijefe. Lee los datos con las funciones caja_resumen y caja_get. */
+   Para la Toquijefa, el Toquijefe y el admin. Lee los datos con las funciones caja_resumen y caja_get. */
 (() => {
   'use strict';
   const num = v => Number(v) || 0;
@@ -10,7 +10,8 @@
   const MES = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
   const lsJ = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || 'null') ?? d; } catch (e) { return d; } };
   const lsS = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
-  let client = null, role = '', goHome = null, last = null, loading = null;
+  let client = null, role = '', goHome = null, last = null, loading = null, uname = '', tools = null;
+  const ROLES = ['admin', 'toquijefa', 'toquijefe'];
 
   // ---------- quincenas ----------
   function quincena(t) {
@@ -134,6 +135,15 @@
   .th-cr b{display:block}.th-cr small{display:block;color:#7a6a60;font-size:12.5px;margin-top:2px}
   .th-btn{border:0;border-radius:12px;padding:9px 13px;font:inherit;font-weight:800;cursor:pointer;background:#f3e3d3;color:#39251c}
   .th-muted{color:#907b6d;font-size:12.5px}
+  .th-hi{display:flex;align-items:flex-end;justify-content:space-between;gap:10px;margin:6px 2px 2px}
+  .th-hi small{display:block;color:#907b6d;font-size:13px;font-weight:700}.th-hi b{display:block;font-size:26px;line-height:1.15;color:#39251c}
+  .th-sec{display:block;font-size:17px;font-weight:800;margin:18px 2px 10px;color:#39251c}
+  .th-tools{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:90px}
+  .th-tools button{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-height:96px;padding:12px 6px;border-radius:20px;background:#fffaf1;border:1px solid #ead9c6;box-shadow:0 4px 14px rgba(90,40,10,.07);font:inherit;font-size:13.5px;font-weight:800;color:#39251c;cursor:pointer;text-align:center}
+  .th-tools button:active{transform:scale(.97)}
+  .th-tools .ti{width:46px;height:46px;border-radius:15px;display:grid;place-items:center;background:#fde3cc;font-size:24px}
+  .th-tools .cnt{position:absolute;top:8px;right:10px;min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:#f47721;color:#fff;font-size:11px;display:grid;place-items:center}
+  @media(min-width:700px){.th-tools{grid-template-columns:repeat(4,minmax(0,1fr))}}
   @media(max-width:420px){.th-k b{font-size:16px}.th-hero h2{font-size:21px}}
   </style>`;
   const delta = (a, b) => { if (!b) return a ? '<span class="th-d nn">nuevo</span>' : '<span class="th-d nn">—</span>'; const v = (a - b) / Math.abs(b); return '<span class="th-d ' + (v >= 0 ? 'up' : 'dn') + '">' + (v >= 0 ? '▲' : '▼') + ' ' + Math.abs(v * 100).toFixed(0) + '%</span>'; };
@@ -149,7 +159,9 @@
     else if (cur.dias) flags.push(['ok', '✅ El cuaderno cuadra en lo que va de la quincena.']);
     if (L.sinVenta) flags.push(['warn', '📒 Hay ' + L.sinVenta + ' día' + (L.sinVenta > 1 ? 's' : '') + ' de esta quincena sin venta anotada.']);
     if (cur.nSinTag) flags.push(['warn', '🏷️ ' + cur.nSinTag + ' gasto' + (cur.nSinTag > 1 ? 's' : '') + ' sin etiqueta (' + cop(cur.sinTag) + ').']);
+    const dn = new Date().toLocaleDateString('es-CO', {weekday: 'long', day: 'numeric', month: 'long'});
     return CSS + '<div class="th">' +
+      '<div class="th-hi"><span><small>' + esc(dn.charAt(0).toUpperCase() + dn.slice(1)) + '</small><b>Hola, ' + esc(uname || 'Toquijefe') + '</b></span></div>' +
       '<div class="th-hero"><small>RESUMEN · ' + esc(nm.toUpperCase()) + '</small><h2>' + fd(q.a) + '–' + fd(q.b) + ' de ' + MES[q.m] + '</h2>' +
       '<div class="th-muted" style="color:#fff;opacity:.92">Día ' + n + ' de ' + q.len + ' · comparado con los primeros ' + L.nc + ' día' + (L.nc > 1 ? 's' : '') + ' de la quincena pasada</div><div class="th-bar"><i style="width:' + Math.round(n / q.len * 100) + '%"></i></div>' +
       '<div class="th-k"><div><small>Ventas</small><b>' + cop(cur.ventas) + '</b>' + delta(cur.ventas, prev.ventas) + '</div><div><small>Egresos</small><b>' + cop(cur.gastos) + '</b>' + deltaCost(cur.gastos, prev.gastos) + '</div><div><small>Balance</small><b>' + cop(cur.balance) + '</b>' + (cur.balance > 0 && prev.balance > 0 ? delta(cur.balance, prev.balance) : '<span class="th-d nn">—</span>') + '</div></div></div>' +
@@ -165,7 +177,12 @@
       '<div class="th-row"><span>Gastos / ventas</span><b>' + (cur.ventas ? pct(cur.gastos / cur.ventas) : '—') + '</b></div>' +
       '<p class="th-muted" style="margin:8px 0 0">El balance es ventas menos los gastos anotados en la Caja diaria. La nómina, el arriendo y los servicios se restan en el cierre de quincena.</p></div>' +
       (prov.length ? '<div class="th-card"><h3>Dónde se va más plata</h3>' + prov.map(([k, v]) => '<div class="th-row"><span>' + esc(pn(k)) + '</span><b>' + cop(v) + ' <span class="th-muted">' + (cur.gastos ? Math.round(v / cur.gastos * 100) : 0) + '%</span></b></div>').join('') + '</div>' : '') +
-      costHtml(A) + '</div>';
+      costHtml(A) + toolsHtml() + '</div>';
+  }
+  function toolsHtml() {
+    const T = typeof tools === 'function' ? tools() : [];
+    if (!T.length) return '';
+    return '<b class="th-sec">Herramientas</b><div class="th-tools">' + T.map((t, i) => '<button data-thtool="' + i + '" aria-label="' + esc(t.label) + '"><span class="ti">' + t.icon + '</span>' + esc(t.label) + (t.badge ? '<span class="cnt">' + esc(t.badge) + '</span>' : '') + '</button>').join('') + '</div>';
   }
   function costHtml(A) {
     if (!A.length) return '<div class="th-card"><h3>Alertas de costos</h3><p class="th-muted" style="margin:0">Ninguna receta perdió margen por subidas de materia prima en los últimos 30 días.</p></div>';
@@ -175,9 +192,12 @@
   }
   async function render(el) {
     if (!el) return;
-    if (last) el.innerHTML = homeHtml(last, costAlerts()); else el.innerHTML = '<p class="th-muted">Cargando el resumen…</p>';
+    if (last) el.innerHTML = homeHtml(last, costAlerts()); else el.innerHTML = CSS + '<div class="th"><p class="th-muted">Cargando el resumen…</p>' + toolsHtml() + '</div>';
+    el.querySelectorAll('[data-thtool]').forEach(b => b.onclick = () => { try { (typeof tools === 'function' ? tools() : [])[+b.dataset.thtool]?.run(); } catch (e) {} });
     try { const L = await load(); if (!el.isConnected) return; el.innerHTML = homeHtml(L, costAlerts()); }
-    catch (e) { el.innerHTML = '<div class="th-flag bad">No se pudo cargar el resumen: ' + esc(e.message || e) + '</div>'; return; }
+    catch (e) { el.innerHTML = CSS + '<div class="th"><div class="th-flag bad">No se pudo cargar el resumen: ' + esc(e.message || e) + '</div>' + toolsHtml() + '</div>'; el.querySelectorAll('[data-thtool]').forEach(b => b.onclick = () => { try { (typeof tools === 'function' ? tools() : [])[+b.dataset.thtool]?.run(); } catch (x) {} }); return; }
+    const T = typeof tools === 'function' ? tools() : [];
+    el.querySelectorAll('[data-thtool]').forEach(b => b.onclick = () => { try { T[+b.dataset.thtool]?.run(); } catch (e) { console.warn(e); } });
     el.querySelectorAll('[data-threc]').forEach(b => b.onclick = () => window.TOQUIN_RECIPES?.openRecipe?.(b.dataset.threc));
     const s = el.querySelector('#thSeen'); if (s) s.onclick = () => { const seen = lsJ(SEEN, {}); costAlerts().forEach(a => seen[a.key] = a.last); lsS(SEEN, seen); render(el); };
     mood();
@@ -236,7 +256,7 @@
   }
   function mood() { if (!mEl) return; clearTimeout(expT); setExp(pick()); expT = setTimeout(mood, 5000 + Math.random() * 4000); }
   function msgs() {
-    const out = [], hi = ['¡Hola, Toquijefa!', '¡Hola, Toquijefe!'][role === 'toquijefe' ? 1 : 0];
+    const out = [], hi = '¡Hola, ' + (role === 'admin' ? (uname || 'jefe') : role === 'toquijefe' ? 'Toquijefe' : 'Toquijefa') + '!';
     if (last) {
       const {cur, q} = last;
       out.push(hi + ' Esta ' + (q.first ? 'primera' : 'segunda') + ' quincena vamos en ' + cop(cur.ventas) + ' de ventas.');
@@ -264,7 +284,7 @@
     mEl.style.left = Math.max(6, Math.min(innerWidth - w - 6, p.fx * innerWidth)) + 'px'; mEl.style.top = Math.max(6, Math.min(innerHeight - h - 6, p.fy * innerHeight)) + 'px';
   }
   function mascot() {
-    if (mEl || !['toquijefa', 'toquijefe'].includes(role)) return;
+    if (mEl || !ROLES.includes(role)) return;
     const st = document.createElement('style'); st.id = 'tqCss';
     st.textContent = `#toqMascot{position:fixed;z-index:70;width:76px;height:84px;padding:0;border:0;background:none;cursor:grab;touch-action:none;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none;filter:drop-shadow(0 6px 10px rgba(80,30,0,.25))}
 #toqMascot .tq-b{animation:tqBob 3.2s ease-in-out infinite;transform-origin:60px 120px}
@@ -306,8 +326,8 @@
   }
 
   window.TOQUIN_HOME = {
-    init(o) { client = o.client; role = o.role; goHome = o.goHome; if (['toquijefa', 'toquijefe'].includes(role)) mascot(); },
-    on: () => ['toquijefa', 'toquijefe'].includes(role),
+    init(o) { client = o.client; role = o.role; goHome = o.goHome; uname = o.name || ''; tools = o.tools || null; if (ROLES.includes(role)) mascot(); },
+    on: () => ROLES.includes(role),
     destroy() { clearTimeout(expT); clearTimeout(bubT); clearInterval(poll); mEl?.remove(); bEl?.remove(); mEl = bEl = null; role = ''; last = null; },
     render, slot, _costAlerts: costAlerts, _setExp: setExp
   };
