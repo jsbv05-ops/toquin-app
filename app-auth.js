@@ -37,13 +37,15 @@
     if(canSeeReports()){refreshProdBadge();watchProduction();}
     if(['admin','toquijefa'].includes(profile.role)){
       if(window.TOQUIN_RECIPES) await window.TOQUIN_RECIPES.init({role:profile.role,getAccessToken:recipeAccessToken});
+      if(window.TOQUIN_HOME&&profile.role==='toquijefa')window.TOQUIN_HOME.init({client,role:profile.role,goHome:()=>window.enter('camila')});
       window.TOQUIN_RETURN_STAFF=opsHome;
       return opsHome();
     }
     if(profile.role==='toquijefe'){
       if(window.TOQUIN_RECIPES) await window.TOQUIN_RECIPES.init({role:profile.role,getAccessToken:recipeAccessToken});
-      window.TOQUIN_RETURN_STAFF=()=>ordersHome(false,'pedidos');
-      return ordersHome(false);
+      if(window.TOQUIN_HOME)window.TOQUIN_HOME.init({client,role:profile.role,goHome:()=>ordersHome(false,'inicio')});
+      window.TOQUIN_RETURN_STAFF=()=>ordersHome(false,'inicio');
+      return ordersHome(false,'inicio');
     }
     if(profile.role==='tachu')return ordersHome(true);
     if(profile.role==='produccion')return productionHome();
@@ -53,7 +55,7 @@
     return '<div class="row"><b>'+h(profile.display_name)+' · '+h(roles[profile.role])+'</b><div><button class="btn secondary" id="changePassword">Cambiar contraseña</button> <button class="btn danger" id="logout">Cerrar sesión</button></div></div><div id="profileBox"></div>';
   }
   function bindHeader(){
-    document.getElementById('logout')?.addEventListener('click',async()=>{if(live)await client.removeChannel(live);await window.TOQUIN_RECIPES?.logout?.();await client.auth.signOut();user=null;profile=null;login();});
+    document.getElementById('logout')?.addEventListener('click',async()=>{if(live)await client.removeChannel(live);await window.TOQUIN_RECIPES?.logout?.();window.TOQUIN_HOME?.destroy?.();await client.auth.signOut();user=null;profile=null;login();});
     document.getElementById('changePassword')?.addEventListener('click',()=>{
       const el=document.getElementById('profileBox');
       el.innerHTML=box('<label class="field">Nueva contraseña<input id="nextPassword" type="password" minlength="10"></label><button class="btn" id="savePassword">Guardar</button><p class="hint" id="passwordMessage"></p>');
@@ -119,7 +121,7 @@
     listenSync();
     window.home=()=>staffHome();
     window.TOQUIN_ACCOUNT_BAR=()=>'<span class="muted">'+h(profile.display_name)+'</span><span><button class="btn secondary" onclick="toqPass()">Contraseña</button> '+(profile.role==='admin'?'<button class="btn secondary" onclick="toqUsers()">Usuarios</button> ':'')+'<button class="btn danger" onclick="toqLogout()">Salir</button></span>';
-    window.toqLogout=async()=>{if(live)await client.removeChannel(live);await window.TOQUIN_RECIPES?.logout?.();await client.auth.signOut();user=null;profile=null;window.TOQUIN_ACCOUNT_BAR=null;login();};
+    window.toqLogout=async()=>{if(live)await client.removeChannel(live);await window.TOQUIN_RECIPES?.logout?.();window.TOQUIN_HOME?.destroy?.();await client.auth.signOut();user=null;profile=null;window.TOQUIN_ACCOUNT_BAR=null;login();};
     window.toqUsers=()=>staffHome();
     window.toqPass=()=>{
       root.innerHTML=box('<h2>Cambiar contraseña</h2><label class="field">Nueva contraseña<input id="nextPassword" type="password" minlength="10"></label><button class="btn" id="savePassword">Guardar</button> <button class="btn secondary" id="backOps">← Volver</button><p class="hint" id="passwordMessage"></p>');
@@ -166,7 +168,7 @@
   }
   async function ordersHome(isRequester,tab){
     if(tab)ordersTab=tab;
-    const tabs=isRequester?[['pedido','Pedido'],['inventario','Inventario'],['historial','Mis pedidos']]:[['pedidos','Pedidos'],['inventario','Inventario'],['produccion','Producción<span data-prod-badge>'+(prodUnread?' ('+prodUnread+')':'')+'</span>']].concat(profile.role==='toquijefe'?[['gastos','Gastos del día'],['repgastos','Reporte de gastos'],['recetas','Recetas'],['mp','MP']]:[]);
+    const tabs=isRequester?[['pedido','Pedido'],['inventario','Inventario'],['historial','Mis pedidos']]:(profile.role==='toquijefe'&&window.TOQUIN_HOME?[['inicio','Inicio']]:[]).concat([['pedidos','Pedidos'],['inventario','Inventario'],['produccion','Producción<span data-prod-badge>'+(prodUnread?' ('+prodUnread+')':'')+'</span>']].concat(profile.role==='toquijefe'?[['gastos','Gastos del día'],['repgastos','Reporte de gastos'],['recetas','Recetas'],['mp','MP']]:[]));
     if(!tabs.some(t=>t[0]===ordersTab))ordersTab=tabs[0][0];
     root.innerHTML=header()+'<div class="tabs">'+tabs.map(([k,l])=>'<button class="tab '+(k===ordersTab?'active':'')+'" data-otab="'+k+'">'+l+'</button>').join('')+'</div><div id="ordersBody"><p class="muted">Cargando…</p></div>';
     bindHeader();
@@ -177,6 +179,7 @@
       else if(ordersTab==='inventario')await (isRequester?tachuInventory(body):viewInventory(body));
       else if(ordersTab==='historial')await orderHistory(body);
       else if(ordersTab==='produccion')await productionReports(body);
+      else if(ordersTab==='inicio')await window.TOQUIN_HOME.render(body);
       else if(ordersTab==='gastos')await jefeGastos(body);
       else if(ordersTab==='repgastos')await jefeReport(body);
       else await buyerOrders(body);

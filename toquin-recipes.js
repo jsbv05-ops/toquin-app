@@ -241,6 +241,7 @@
   }
   window.TOQUIN_RECIPES={
     init,logout:async()=>{clearInterval(timer);data=null;selected=null;getAccessToken=null;},
+    getData:()=>data,calc:(rec,R)=>calc(rec,R||data),openRecipe:id=>{if(!data)return;selected=(data.recipes||[]).find(r=>r.id===id)||null;if(selected)renderDetail();else renderList()},
     open:()=>{if(data)renderList();else alert(lastError||'Recetas no disponibles.')},
     openMP:()=>{if(data)renderMP();else alert(lastError||'MP no disponible.')}
   };
