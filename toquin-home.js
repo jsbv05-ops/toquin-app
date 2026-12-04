@@ -152,7 +152,7 @@
     return CSS + '<div class="th">' +
       '<div class="th-hero"><small>RESUMEN · ' + esc(nm.toUpperCase()) + '</small><h2>' + fd(q.a) + '–' + fd(q.b) + ' de ' + MES[q.m] + '</h2>' +
       '<div class="th-muted" style="color:#fff;opacity:.92">Día ' + n + ' de ' + q.len + ' · comparado con los primeros ' + L.nc + ' día' + (L.nc > 1 ? 's' : '') + ' de la quincena pasada</div><div class="th-bar"><i style="width:' + Math.round(n / q.len * 100) + '%"></i></div>' +
-      '<div class="th-k"><div><small>Ventas</small><b>' + cop(cur.ventas) + '</b>' + delta(cur.ventas, prev.ventas) + '</div><div><small>Egresos</small><b>' + cop(cur.gastos) + '</b>' + deltaCost(cur.gastos, prev.gastos) + '</div><div><small>Balance</small><b>' + cop(cur.balance) + '</b>' + delta(cur.balance, prev.balance) + '</div></div></div>' +
+      '<div class="th-k"><div><small>Ventas</small><b>' + cop(cur.ventas) + '</b>' + delta(cur.ventas, prev.ventas) + '</div><div><small>Egresos</small><b>' + cop(cur.gastos) + '</b>' + deltaCost(cur.gastos, prev.gastos) + '</div><div><small>Balance</small><b>' + cop(cur.balance) + '</b>' + (cur.balance > 0 && prev.balance > 0 ? delta(cur.balance, prev.balance) : '<span class="th-d nn">—</span>') + '</div></div></div>' +
       flags.map(f => '<div class="th-flag ' + f[0] + '">' + f[1] + '</div>').join('') +
       '<div class="th-card"><h3>Cómo va la plata</h3>' +
       '<div class="th-row"><span>Venta anotada (con jugos)</span><b>' + cop(cur.venta) + '</b></div>' +
