@@ -10,3 +10,4 @@ PWA para los toquijefes.
 Los datos NO se sincronizan entre dispositivos todavía. `config.js` contiene los campos `supabaseUrl` y `supabasePublishableKey` para la fase siguiente; además habrá que configurar auth, tablas y políticas RLS. No colocar service_role/secret key en el frontend.
 
 GitHub Pages: en Settings > Pages seleccionar GitHub Actions como fuente. Workflow incluido en `.github/workflows/pages.yml`.
+
