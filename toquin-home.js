@@ -433,7 +433,8 @@ body.has-toqnav{padding-bottom:calc(96px + env(safe-area-inset-bottom,0px))}
   }
   function openHelp(focus) {
     if (!sheetEl) return; const R = reminders();
-    const av = '<span class="av">' + SVG + '</span>';
+    // El avatar usa su propio degradado: si compartiera el id con la mascota, la mascota se vería transparente.
+    const av = '<span class="av">' + SVG.replace(/tqG/g, 'tqGh') + '</span>';
     const p = pane('<div class="hd">' + av + '<span><b>Toquín te ayuda</b><small>Pregúntame dónde está algo o cómo se hace</small></span></div>' +
       '<div class="sec">Recordatorios' + (R.length ? ' · ' + R.length : '') + '</div>' +
       (R.length ? R.map(r => '<div class="rem' + (r.bad ? ' bad' : '') + '"><span class="e">' + r.e + '</span><span class="t">' + esc(r.t) + (r.s ? '<small>' + esc(r.s) + '</small>' : '') + '</span><span class="bt">' + (r.go && hasTool(r.go) ? '<button class="sb" data-go="' + esc(r.go) + '">Ir</button>' : '') + (r.fix ? '' : '<button class="sb alt" data-done="' + esc(r.key) + '">Hecho</button>') + '</span></div>').join('') : '<p class="th-muted">Todo al día. 🙌</p>') +
