@@ -64,7 +64,8 @@
       // Si hoy todavía no se anotó la venta, se compara contra los días ya cerrados.
       const cur = totals(days, tx, dp, q.a, q.b), prev = totals(days, tx, dp, pq.a, addDays(pq.a, nc - 1));
       let sinVenta = 0; for (let i = 0; i < n - 1; i++) { const d = addDays(q.a, i); if (!num(days[d]?.venta)) sinVenta++; }
-      last = {q, pq, n, nc, today, cur, prev, provs, sinVenta, hoyVenta, at: Date.now()};
+      const yd = addDays(today, -1), yNoVenta = yd >= q.a && !num(days[yd]?.venta) && new Date().getHours() >= 10;
+      last = {q, pq, n, nc, today, cur, prev, provs, sinVenta, hoyVenta, yNoVenta, at: Date.now()};
       return last;
     })();
     try { return await loading; } finally { setTimeout(() => { loading = null; }, 0); }
@@ -138,7 +139,7 @@
   .th-hi{display:flex;align-items:flex-end;justify-content:space-between;gap:10px;margin:6px 2px 2px}
   .th-hi small{display:block;color:#907b6d;font-size:13px;font-weight:700}.th-hi b{display:block;font-size:26px;line-height:1.15;color:#39251c}
   .th-sec{display:block;font-size:17px;font-weight:800;margin:18px 2px 10px;color:#39251c}
-  .th-tools{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:90px}
+  .th-tools{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:24px}
   .th-tools button{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-height:96px;padding:12px 6px;border-radius:20px;background:#fffaf1;border:1px solid #ead9c6;box-shadow:0 4px 14px rgba(90,40,10,.07);font:inherit;font-size:13.5px;font-weight:800;color:#39251c;cursor:pointer;text-align:center}
   .th-tools button:active{transform:scale(.97)}
   .th-tools .ti{width:46px;height:46px;border-radius:15px;display:grid;place-items:center;background:#fde3cc;font-size:24px}
@@ -193,11 +194,11 @@
   async function render(el) {
     if (!el) return;
     if (last) el.innerHTML = homeHtml(last, costAlerts()); else el.innerHTML = CSS + '<div class="th"><p class="th-muted">Cargando el resumen…</p>' + toolsHtml() + '</div>';
-    el.querySelectorAll('[data-thtool]').forEach(b => b.onclick = () => { try { (typeof tools === 'function' ? tools() : [])[+b.dataset.thtool]?.run(); } catch (e) {} });
+    el.querySelectorAll('[data-thtool]').forEach(b => b.onclick = () => { runTool((typeof tools === 'function' ? tools() : [])[+b.dataset.thtool]?.label); });
     try { const L = await load(); if (!el.isConnected) return; el.innerHTML = homeHtml(L, costAlerts()); }
-    catch (e) { el.innerHTML = CSS + '<div class="th"><div class="th-flag bad">No se pudo cargar el resumen: ' + esc(e.message || e) + '</div>' + toolsHtml() + '</div>'; el.querySelectorAll('[data-thtool]').forEach(b => b.onclick = () => { try { (typeof tools === 'function' ? tools() : [])[+b.dataset.thtool]?.run(); } catch (x) {} }); return; }
+    catch (e) { el.innerHTML = CSS + '<div class="th"><div class="th-flag bad">No se pudo cargar el resumen: ' + esc(e.message || e) + '</div>' + toolsHtml() + '</div>'; el.querySelectorAll('[data-thtool]').forEach(b => b.onclick = () => { runTool((typeof tools === 'function' ? tools() : [])[+b.dataset.thtool]?.label); }); return; }
     const T = typeof tools === 'function' ? tools() : [];
-    el.querySelectorAll('[data-thtool]').forEach(b => b.onclick = () => { try { T[+b.dataset.thtool]?.run(); } catch (e) { console.warn(e); } });
+    el.querySelectorAll('[data-thtool]').forEach(b => b.onclick = () => { runTool(T[+b.dataset.thtool]?.label); });
     el.querySelectorAll('[data-threc]').forEach(b => b.onclick = () => window.TOQUIN_RECIPES?.openRecipe?.(b.dataset.threc));
     const s = el.querySelector('#thSeen'); if (s) s.onclick = () => { const seen = lsJ(SEEN, {}); costAlerts().forEach(a => seen[a.key] = a.last); lsS(SEEN, seen); render(el); };
     mood();
@@ -240,13 +241,14 @@
    </g></svg>`;
   let poll = null, mEl = null, bEl = null, expT = null, curExp = 'feliz', bubT = null, msgI = 0;
   const POS = 'toq_masc_pos';
+  function paintExp(root, e) { const on = EXP[e] || EXP.feliz; root.querySelectorAll('[data-k]').forEach(n => n.style.display = on.includes(n.dataset.k) ? '' : 'none'); }
   function setExp(e) {
     if (!mEl) return; curExp = e; const on = EXP[e] || EXP.feliz;
     mEl.querySelectorAll('[data-k]').forEach(n => n.style.display = on.includes(n.dataset.k) ? '' : 'none');
     const pup = mEl.querySelector('.tq-pup'); if (pup) pup.setAttribute('transform', on.includes('lu') ? 'translate(-3 -6)' : on.includes('sm') ? 'translate(-1 -1) scale(1)' : '');
     mEl.setAttribute('data-exp', e);
   }
-  function worried() { return !!(last && (last.cur.cuadre <= -1000 || last.sinVenta)) || costAlerts().length > 0; }
+  function worried() { return !!(last && (last.cur.cuadre <= -1000 || last.sinVenta)) || costAlerts().length > 0 || (sheetEl ? reminders().some(r => r.bad) : false); }
   function pick() {
     const h = new Date().getHours();
     if (h >= 23 || h < 6) return Math.random() < .75 ? 'dormido' : 'feliz';
@@ -269,7 +271,7 @@
     return out;
   }
   function say(t, ms = 6500) {
-    if (!bEl) return; bEl.innerHTML = esc(t) + '<span style="display:block;font-size:12px;opacity:.75;margin-top:4px">Toca para ver el inicio</span>'; bEl.hidden = false; place();
+    if (!bEl) return; bEl.innerHTML = esc(t) + '<span style="display:block;font-size:12px;opacity:.75;margin-top:4px">Toca para ver más</span>'; bEl.hidden = false; place();
     clearTimeout(bubT); bubT = setTimeout(() => { bEl.hidden = true; }, ms);
   }
   function place() {
@@ -279,7 +281,7 @@
   }
   function applyPos() {
     if (!mEl) return; const p = lsJ(POS, null), w = mEl.offsetWidth || 76, h = mEl.offsetHeight || 84;
-    if (!p) { mEl.style.left = 'auto'; mEl.style.top = 'auto'; mEl.style.right = 'max(14px,env(safe-area-inset-right,0px))'; mEl.style.bottom = 'calc(18px + env(safe-area-inset-bottom,0px))'; return; }
+    if (!p) { mEl.style.left = 'auto'; mEl.style.top = 'auto'; mEl.style.right = 'max(14px,env(safe-area-inset-right,0px))'; mEl.style.bottom = 'calc(' + (navEl ? 92 : 18) + 'px + env(safe-area-inset-bottom,0px))'; return; }
     mEl.style.right = 'auto'; mEl.style.bottom = 'auto';
     mEl.style.left = Math.max(6, Math.min(innerWidth - w - 6, p.fx * innerWidth)) + 'px'; mEl.style.top = Math.max(6, Math.min(innerHeight - h - 6, p.fy * innerHeight)) + 'px';
   }
@@ -304,7 +306,7 @@
     document.head.appendChild(st);
     mEl = document.createElement('button'); mEl.id = 'toqMascot'; mEl.setAttribute('aria-label', 'Toquín, tu ayudante'); mEl.innerHTML = SVG; document.body.appendChild(mEl);
     bEl = document.createElement('div'); bEl.id = 'toqBub'; bEl.setAttribute('role', 'status'); bEl.hidden = true; document.body.appendChild(bEl);
-    bEl.onclick = () => { bEl.hidden = true; goHome?.(); };
+    bEl.onclick = () => { bEl.hidden = true; openHelp(); };
     setExp('feliz'); applyPos(); addEventListener('resize', () => { applyPos(); place(); });
     let s = null;
     mEl.addEventListener('pointerdown', e => { if (e.button > 0) return; const r = mEl.getBoundingClientRect(); s = {x: e.clientX, y: e.clientY, ox: e.clientX - r.left, oy: e.clientY - r.top, mv: false}; try { mEl.setPointerCapture(e.pointerId); } catch (_) {} });
@@ -316,19 +318,148 @@
       if (e.type !== 'pointerup') return;
       mEl.classList.remove('tap'); void mEl.offsetWidth; mEl.classList.add('tap'); setTimeout(() => mEl && mEl.classList.remove('tap'), 520);
       clearTimeout(expT); setExp(worried() ? 'sorpresa' : 'riendo'); expT = setTimeout(mood, 2600);
-      const M = msgs(); say(M[msgI++ % M.length]);
+      if (bEl) bEl.hidden = true; openHelp();
       if (!last) load().catch(() => {}); };
     mEl.addEventListener('pointerup', end); mEl.addEventListener('pointercancel', end);
     mEl.addEventListener('click', e => { e.preventDefault(); if (e.detail === 0) end({type: 'pointerup'}); });
     mood();
-    load().then(() => { mood(); setTimeout(() => { if (mEl) say(msgs()[0], 7000); }, 1800); }).catch(() => {});
+    load().then(() => { mood(); setTimeout(() => { if (!mEl) return; const r = reminders()[0]; say(r ? r.t : msgs()[0], 8000); }, 1800); }).catch(() => {});
     poll = setInterval(() => { if (document.visibilityState === 'visible') load(true).catch(() => {}); }, 120000);
   }
 
+  // ---------- barra de abajo (como la app de Juan Beltrán) ----------
+  let navEl = null, navCur = 'inicio', navItems = null, sheetEl = null;
+  const NAV_CSS = `#toqNav{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(14px + env(safe-area-inset-bottom,0px));z-index:60;height:64px;width:min(440px,calc(100vw - 24px));border-radius:32px;background:#2b1a12;display:flex;align-items:center;justify-content:space-around;padding:0 6px;box-shadow:0 10px 30px rgba(60,25,5,.28)}
+#toqNav button{flex:1;max-width:84px;height:52px;border:0;border-radius:26px;background:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;color:#e9d6c4;font:inherit;font-size:10.5px;font-weight:800;position:relative;cursor:pointer;padding:0 2px}
+#toqNav button .i{font-size:20px;line-height:1}
+#toqNav button[aria-current="true"]{background:#f47721;color:#fff}
+#toqNav .cnt{position:absolute;top:4px;right:10px;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:#ff3b30;color:#fff;font-size:10px;display:grid;place-items:center}
+body.has-toqnav{padding-bottom:calc(96px + env(safe-area-inset-bottom,0px))}
+#toqSheet{position:fixed;inset:0;z-index:80;background:rgba(30,15,5,.42);display:flex;align-items:flex-end;justify-content:center}
+#toqSheet[hidden]{display:none}
+#toqSheet .pane{width:min(560px,100vw);max-height:86vh;overflow:auto;background:#fff8ef;border-radius:24px 24px 0 0;padding:16px max(16px,env(safe-area-inset-left,0px)) calc(18px + env(safe-area-inset-bottom,0px));box-shadow:0 -10px 30px rgba(0,0,0,.2);animation:tqUp .25s ease both;color:#39251c}
+#toqSheet h2{margin:2px 0 12px;font-size:20px}
+#toqSheet .grip{width:44px;height:5px;border-radius:3px;background:#e3cdb8;margin:0 auto 10px}
+#toqSheet .tools{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+#toqSheet .tools button{display:flex;flex-direction:column;align-items:center;gap:6px;padding:14px 6px;border-radius:18px;border:1px solid #ead9c6;background:#fffaf1;font:inherit;font-size:13px;font-weight:800;color:#39251c;cursor:pointer;position:relative}
+#toqSheet .tools .ti{width:42px;height:42px;border-radius:14px;display:grid;place-items:center;background:#fde3cc;font-size:22px}
+#toqSheet .x{display:block;width:100%;margin-top:14px;border:0;border-radius:14px;padding:12px;background:#f3e3d3;font:inherit;font-weight:800;color:#39251c;cursor:pointer}
+#toqSheet .hd{display:flex;align-items:center;gap:10px;margin-bottom:8px}#toqSheet .hd .av{width:54px;height:58px;flex:0 0 auto}
+#toqSheet .hd b{display:block;font-size:19px}#toqSheet .hd small{color:#907b6d;font-size:13px}
+#toqSheet .rem{display:flex;gap:10px;align-items:flex-start;background:#fff;border:1px solid #ead9c6;border-radius:16px;padding:11px 12px;margin:8px 0}
+#toqSheet .rem.bad{border-color:#f2b8a8;background:#fff3f0}
+#toqSheet .rem .e{font-size:20px;line-height:1.2}#toqSheet .rem .t{flex:1;min-width:0;font-size:14px;line-height:1.35}#toqSheet .rem .t small{display:block;color:#907b6d;font-size:12.5px;margin-top:2px}
+#toqSheet .rem .bt{display:flex;flex-direction:column;gap:6px}
+#toqSheet .sb{border:0;border-radius:11px;padding:7px 10px;font:inherit;font-size:12.5px;font-weight:800;cursor:pointer;background:#f47721;color:#fff;white-space:nowrap}#toqSheet .sb.alt{background:#f3e3d3;color:#39251c}
+#toqSheet .ask{display:flex;gap:8px;margin:12px 0 8px}#toqSheet .ask input{flex:1;min-width:0;border:1px solid #e3cdb8;border-radius:14px;padding:11px 12px;font:inherit;font-size:15px;background:#fff;color:#39251c}
+#toqSheet .chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}#toqSheet .chips button{border:1px solid #ead9c6;background:#fff;border-radius:99px;padding:6px 11px;font:inherit;font-size:12.5px;font-weight:700;color:#5a3a28;cursor:pointer}
+#toqSheet .ans{background:#2b1a12;color:#fff;border-radius:16px;padding:12px 14px;margin:8px 0;font-size:14px;line-height:1.45}#toqSheet .ans ol{margin:6px 0 0;padding-left:20px}#toqSheet .ans .sb{margin-top:8px}
+#toqSheet .sec{font-size:15px;font-weight:800;margin:14px 0 4px}
+@keyframes tqUp{from{transform:translateY(30px);opacity:.4}to{transform:none;opacity:1}}`;
+  function navRender() {
+    if (!navEl) return; const N = typeof navItems === 'function' ? navItems() : [];
+    navEl.innerHTML = N.map((n, i) => '<button data-nv="' + i + '" aria-label="' + esc(n.label) + '" aria-current="' + (n.id === navCur) + '"><span class="i">' + n.icon + '</span><span>' + esc(n.label) + '</span>' + (n.badge ? '<span class="cnt">' + esc(n.badge) + '</span>' : '') + '</button>').join('') +
+      '<button data-nv="more" aria-label="Más herramientas" aria-current="' + (navCur === 'more') + '"><span class="i">⋯</span><span>Más</span></button>';
+    navEl.querySelectorAll('[data-nv]').forEach(b => b.onclick = () => {
+      if (b.dataset.nv === 'more') return openMore();
+      closeSheet(); const n = N[+b.dataset.nv]; if (n) { navCur = n.id; try { n.run(); } catch (e) { console.warn(e); } navRender(); scrollTo(0, 0); }
+    });
+  }
+  function navMount() {
+    if (navEl || !ROLES.includes(role) || typeof navItems !== 'function') return;
+    const st = document.createElement('style'); st.id = 'toqNavCss'; st.textContent = NAV_CSS; document.head.appendChild(st);
+    navEl = document.createElement('nav'); navEl.id = 'toqNav'; navEl.setAttribute('aria-label', 'Menú principal'); document.body.appendChild(navEl);
+    sheetEl = document.createElement('div'); sheetEl.id = 'toqSheet'; sheetEl.hidden = true; sheetEl.innerHTML = '<div class="pane" role="dialog"></div>'; document.body.appendChild(sheetEl);
+    sheetEl.addEventListener('click', e => { if (e.target === sheetEl) closeSheet(); });
+    document.body.classList.add('has-toqnav'); navRender();
+  }
+  function closeSheet() { if (sheetEl) sheetEl.hidden = true; }
+  function pane(html) { const p = sheetEl.querySelector('.pane'); p.innerHTML = '<div class="grip"></div>' + html; sheetEl.hidden = false; p.scrollTop = 0; return p; }
+  function runTool(label) { const t = (typeof tools === 'function' ? tools() : []).find(x => x.label === label); closeSheet(); if (t) { navCur = navIdFor(label); navRender(); try { t.run(); } catch (e) { console.warn(e); } scrollTo(0, 0); } }
+  function navIdFor(label) { const N = typeof navItems === 'function' ? navItems() : []; return N.find(n => n.label === label || n.tool === label)?.id || 'more'; }
+  function openMore() {
+    if (!sheetEl) return; const T = typeof tools === 'function' ? tools() : [];
+    const p = pane('<h2>Todas las herramientas</h2><div class="tools">' + T.map((t, i) => '<button data-mt="' + i + '"><span class="ti">' + t.icon + '</span>' + esc(t.label) + (t.badge ? '<span class="cnt" style="position:absolute;top:6px;right:8px;background:#f47721;color:#fff;border-radius:9px;padding:0 6px;font-size:11px">' + esc(t.badge) + '</span>' : '') + '</button>').join('') + '</div><button class="x" data-x>Cerrar</button>');
+    p.querySelectorAll('[data-mt]').forEach(b => b.onclick = () => runTool(T[+b.dataset.mt].label));
+    p.querySelector('[data-x]').onclick = closeSheet;
+  }
+
+  // ---------- Toquín ayuda: recordatorios y preguntas ----------
+  const DONE = 'toq_rem_done';
+  function reminders() {
+    const out = [], now = new Date(), q = quincena(now), pq = prevQuincena(q), day = now.getDate(), lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+    const endDay = q.first ? 15 : lastDay, left = endDay - day, done = lsJ(DONE, {}), key = id => id + '@' + q.a;
+    const S = window.TOQUIN_LEGACY?.getState?.();
+    const legacy = !!S && role !== 'toquijefe';
+    if (legacy) {
+      const sch = (S.schedules || []).find(s => s.start === pq.a), cl = sch && (S.closes || []).find(c => c.sid === sch.id);
+      if (sch && !cl?.closed) out.push({id: 'cierrePrev', e: '🔒', bad: true, t: 'La quincena del ' + +pq.a.slice(8) + ' al ' + +pq.b.slice(8) + ' de ' + MES[new Date(pq.a + 'T12:00').getMonth()] + ' todavía no está cerrada.', s: 'Ciérrala para que quede en el historial y se repartan las ganancias.', go: 'Cierre', fix: true});
+      if (left <= 2) { const cs = (S.schedules || []).find(s => s.start === q.a), cc = cs && (S.closes || []).find(c => c.sid === cs.id); if (!cc?.closed) out.push({id: 'cierre', e: '🗓️', t: left <= 0 ? 'Hoy termina la quincena: toca hacer el cierre.' : 'En ' + left + ' día' + (left > 1 ? 's' : '') + ' termina la quincena. Prepara el cierre.', s: 'Revisa que la Caja diaria esté completa antes de cerrar.', go: 'Cierre', fix: true}); }
+      if (left <= 3) out.push({id: 'nomina', e: '💵', t: 'Se acerca el pago de nómina de la quincena.', s: 'Revisa turnos, descuentos, bonificaciones y adelantos.', go: 'Nómina'});
+      if (left <= 3) out.push({id: 'papa', e: '👴', t: 'Pago del papá de la Toquijefa de esta quincena.', s: 'Se escribe el valor en Nómina.', go: 'Nómina'});
+      out.push(q.first ? {id: 'arriendo', e: '🏠', t: 'Pagar el arriendo y el internet de este mes.', s: 'Después escribe los valores en el Cierre (Arriendo e internet).', go: 'Cierre'} : {id: 'servicios', e: '💡', t: 'Pagar los servicios: luz, agua y gas.', s: 'Después escribe los valores del recibo en el Cierre (Servicios).', go: 'Cierre'});
+    }
+    if (last && last.yNoVenta) out.push({id: 'cuaderno', e: '📒', bad: true, t: 'Falta anotar la venta de ayer en el cuaderno.', s: 'Así el resumen y el cuadre salen bien.', go: 'Caja diaria', fix: true});
+    const A = costAlerts(); if (A.length) out.push({id: 'costos', e: '⚠️', t: A.length + ' receta' + (A.length > 1 ? 's perdieron' : ' perdió') + ' margen porque subió la materia prima.', s: 'Revisa los precios de venta en Recetas.', go: 'Recetas', fix: true});
+    return out.filter(r => r.fix || !done[key(r.id)]).map(r => Object.assign(r, {key: key(r.id)}));
+  }
+  const FAQ = [
+    {k: 'cierre cerrar quincena reparto ganancia', q: '¿Cómo hago el cierre de quincena?', a: ['Entra a Cierre.', 'Lo que entró y lo que salió ya viene del cuaderno y del horario.', 'Escribe arriendo/internet o servicios.', 'En ③ escribe cuánta plata quedó en cada cuenta.', 'Toca Guardar y, cuando esté todo, Cerrar quincena.'], go: 'Cierre'},
+    {k: 'caja cuaderno venta diaria efectivo transferencia domis domicilio jugos', q: '¿Dónde anoto la venta del día?', a: ['Entra a Caja diaria.', 'Escoge el día y escribe venta, jugos, domis, efectivo recibido y transferencias.', 'Si sale faltante, revisa los egresos de la caja.'], go: 'Caja diaria'},
+    {k: 'gasto gastos factura proveedor compra egreso pagar', q: '¿Dónde anoto un gasto o una factura?', a: ['Entra a Caja diaria → Gastos (o Gastos del día si eres Toquijefe).', 'Escribe valor, proveedor, etiqueta y cómo se pagó.', 'Si la plata salió del cajón, escoge “Salió de la caja”.'], go: 'Caja diaria', go2: 'Gastos del día'},
+    {k: 'nomina nómina pago trabajadores turnos sueldo', q: '¿Cómo veo cuánto se le paga a cada uno?', a: ['Entra a Nómina.', 'Sale por persona según los turnos del Horario.', 'Ahí mismo agregas descuentos, bonificaciones y adelantos.'], go: 'Nómina'},
+    {k: 'adelanto descuento bonificacion bonificación refuerzo tarde consumo', q: '¿Cómo pongo un adelanto, descuento o bonificación?', a: ['Entra a Nómina.', 'Busca a la persona.', 'Toca + Descuento, + Bonificación o + Adelanto y escribe el valor.'], go: 'Nómina'},
+    {k: 'horario turno turnos persona trabajador area área domis cocina mesas fechas', q: '¿Cómo armo el horario?', a: ['Entra a Horario.', 'Marca los días que trabaja cada persona en su área.', 'Si alguien trabaja en otra área un día, en Trabajadores toca “+ Otro sitio”.'], go: 'Horario'},
+    {k: 'precio venta receta recetas costo margen', q: '¿Cómo cambio el precio de venta?', a: ['Entra a Recetas y abre la receta.', 'Escribe el precio en “Precio de venta”.', 'Toca Guardar precio. También se actualiza en la app de Juan Beltrán.'], go: 'Recetas'},
+    {k: 'mp materia prima ingrediente precio insumo', q: '¿Cómo cambio el precio de una materia prima?', a: ['Entra a MP.', 'Busca el ingrediente y cambia su precio.', 'Se actualiza en todas las recetas que lo usan.'], go: 'MP'},
+    {k: 'servicios luz agua gas arriendo internet recibo', q: '¿Dónde pongo arriendo y servicios?', a: ['Entra a Cierre.', '1ª quincena: Arriendo e internet. 2ª quincena: Servicios (luz, agua, gas).', 'Escribe el valor de cada recibo.'], go: 'Cierre'},
+    {k: 'faltante falta plata sobra cuadre', q: '¿Por qué me sale que falta plata?', a: ['El cuaderno compara lo vendido con lo recibido (efectivo + transferencias + lo que salió de la caja).', 'Revisa en Caja diaria el día con faltante.', 'Muchas veces es un gasto pagado con plata del cajón marcado como “Efectivo (no de la caja)”.'], go: 'Caja diaria'},
+    {k: 'historial cierres anteriores quincenas pasadas', q: '¿Dónde veo las quincenas anteriores?', a: ['Entra a Historial.', 'Toca una quincena para ver todo el detalle.'], go: 'Historial'},
+    {k: 'pedido pedidos requisicion requisición tachu inventario', q: '¿Dónde veo los pedidos de Tachu?', a: ['Toca Requisiciones en la barra de abajo.', 'Ahí ves lo que pidió Tachu y su estado.'], go: 'Requisiciones', go2: 'Pedidos'},
+    {k: 'produccion producción carne pollo lomo', q: '¿Dónde veo la producción?', a: ['Entra a Producción.', 'Ahí salen los reportes de producción y la merma.'], go: 'Producción'},
+    {k: 'papa papá pago', q: '¿Dónde va el pago del papá de la Toquijefa?', a: ['Entra a Nómina.', 'En “Pago papá Toquijefa” escribe el valor de esta quincena.', 'Se descuenta en el cierre aparte de la nómina.'], go: 'Nómina'},
+    {k: 'contraseña clave password', q: '¿Cómo cambio mi contraseña?', a: ['Arriba toca Contraseña.', 'Escribe la nueva (mínimo 10 caracteres) y guarda.'], go: ''}
+  ];
+  const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  function findFaq(q) {
+    const w = norm(q).split(/[^a-z0-9ñ]+/).filter(x => x.length > 2);
+    let best = null, bs = 0; for (const f of FAQ) { const k = norm(f.k + ' ' + f.q); const sc = w.reduce((a, x) => a + (k.includes(x) ? 1 : 0), 0); if (sc > bs) { bs = sc; best = f; } }
+    return bs ? best : null;
+  }
+  function hasTool(l) { return !!l && (typeof tools === 'function' ? tools() : []).some(t => t.label === l); }
+  function ansHtml(f) {
+    const go = hasTool(f.go) ? f.go : hasTool(f.go2) ? f.go2 : '';
+    return '<div class="ans"><b>' + esc(f.q) + '</b><ol>' + f.a.map(x => '<li>' + esc(x) + '</li>').join('') + '</ol>' + (go ? '<button class="sb" data-go="' + esc(go) + '">Ir a ' + esc(go) + ' →</button>' : '') + '</div>';
+  }
+  function openHelp(focus) {
+    if (!sheetEl) return; const R = reminders();
+    const av = '<span class="av">' + SVG + '</span>';
+    const p = pane('<div class="hd">' + av + '<span><b>Toquín te ayuda</b><small>Pregúntame dónde está algo o cómo se hace</small></span></div>' +
+      '<div class="sec">Recordatorios' + (R.length ? ' · ' + R.length : '') + '</div>' +
+      (R.length ? R.map(r => '<div class="rem' + (r.bad ? ' bad' : '') + '"><span class="e">' + r.e + '</span><span class="t">' + esc(r.t) + (r.s ? '<small>' + esc(r.s) + '</small>' : '') + '</span><span class="bt">' + (r.go && hasTool(r.go) ? '<button class="sb" data-go="' + esc(r.go) + '">Ir</button>' : '') + (r.fix ? '' : '<button class="sb alt" data-done="' + esc(r.key) + '">Hecho</button>') + '</span></div>').join('') : '<p class="th-muted">Todo al día. 🙌</p>') +
+      '<div class="sec">¿Qué necesitas?</div><form class="ask" data-ask><input data-q placeholder="Ej: ¿cómo hago el cierre?" autocomplete="off" aria-label="Pregúntale a Toquín"><button class="sb">Buscar</button></form><div data-ans></div>' +
+      '<div class="chips">' + FAQ.filter(f => !f.go || hasTool(f.go) || hasTool(f.go2)).slice(0, 7).map((f, i) => '<button data-fq="' + FAQ.indexOf(f) + '">' + esc(f.q) + '</button>').join('') + '</div>' +
+      '<button class="x" data-x>Cerrar</button>');
+    const avEl = p.querySelector('.av'); if (avEl) paintExp(avEl, R.some(r => r.bad) ? 'pensando' : 'feliz');
+    const bind = () => p.querySelectorAll('[data-go]').forEach(b => b.onclick = () => runTool(b.dataset.go));
+    p.querySelector('[data-x]').onclick = closeSheet;
+    p.querySelectorAll('[data-fq]').forEach(b => b.onclick = () => { p.querySelector('[data-ans]').innerHTML = ansHtml(FAQ[+b.dataset.fq]); bind(); });
+    p.querySelectorAll('[data-done]').forEach(b => b.onclick = () => { const d = lsJ(DONE, {}); d[b.dataset.done] = 1; lsS(DONE, d); openHelp(); mood(); });
+    p.querySelector('[data-ask]').onsubmit = e => {
+      e.preventDefault(); const v = p.querySelector('[data-q]').value.trim(); if (!v) return;
+      const f = findFaq(v), t = (typeof tools === 'function' ? tools() : []).find(x => norm(v).includes(norm(x.label)));
+      p.querySelector('[data-ans]').innerHTML = f ? ansHtml(f) : t ? '<div class="ans">Eso está en <b>' + esc(t.label) + '</b>.<br><button class="sb" data-go="' + esc(t.label) + '">Ir a ' + esc(t.label) + ' →</button></div>' : '<div class="ans">No encontré eso. Prueba con palabras como “cierre”, “gasto”, “nómina”, “precio” o “horario”, o toca ⋯ Más en la barra de abajo para ver todas las herramientas.</div>';
+      bind();
+    };
+    bind(); if (focus) setTimeout(() => p.querySelector('[data-q]')?.focus(), 250);
+  }
+
   window.TOQUIN_HOME = {
-    init(o) { client = o.client; role = o.role; goHome = o.goHome; uname = o.name || ''; tools = o.tools || null; if (ROLES.includes(role)) mascot(); },
+    init(o) { client = o.client; role = o.role; goHome = o.goHome; uname = o.name || ''; tools = o.tools || null; navItems = o.nav || null; if (ROLES.includes(role)) { navMount(); mascot(); } },
+    navSync(id) { if (id) navCur = id; navRender(); },
+    help: () => openHelp(true),
     on: () => ROLES.includes(role),
-    destroy() { clearTimeout(expT); clearTimeout(bubT); clearInterval(poll); mEl?.remove(); bEl?.remove(); mEl = bEl = null; role = ''; last = null; },
+    destroy() { clearTimeout(expT); clearTimeout(bubT); clearInterval(poll); mEl?.remove(); bEl?.remove(); navEl?.remove(); sheetEl?.remove(); document.body.classList.remove('has-toqnav'); mEl = bEl = navEl = sheetEl = null; role = ''; last = null; },
     render, slot, _costAlerts: costAlerts, _setExp: setExp
   };
 })();
